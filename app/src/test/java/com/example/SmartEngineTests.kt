@@ -1825,10 +1825,17 @@ class SmartEngineTests {
             vm.setActiveCategory(com.example.ui.SmartCategoryTab.SPOR)
 
             // Pump Main Looper so viewModelScope coroutines & DataStore IO complete without starving Main
-            val deadline = System.currentTimeMillis() + 5_000L
+            // Many sequential DataStore writes: give slow CI runners enough time, and also wait for
+            // the selection/tab writes that the assertions below read back from disk.
+            val settingsProbe = SettingsManager(app)
+            val deadline = System.currentTimeMillis() + 20_000L
             while (System.currentTimeMillis() < deadline) {
                 org.robolectric.shadows.ShadowLooper.idleMainLooper()
-                val allSynced = vm.uiDesignStyle.value == com.example.data.UiDesignStyle.TACTILE_INDUSTRIAL &&
+                val persistedNav = kotlinx.coroutines.runBlocking {
+                    settingsProbe.lastChannelId.first() == fourthChannel.id &&
+                        settingsProbe.lastCategoryTab.first() == com.example.ui.SmartCategoryTab.SPOR.name
+                }
+                val allSynced = persistedNav && vm.uiDesignStyle.value == com.example.data.UiDesignStyle.TACTILE_INDUSTRIAL &&
                     vm.audioVolumePercent.value == 65 &&
                     vm.audioProfile.value == "Sinema" &&
                     vm.screenBrightnessPercent.value == 80 &&
