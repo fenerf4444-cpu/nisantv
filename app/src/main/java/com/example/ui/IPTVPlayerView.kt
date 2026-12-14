@@ -286,6 +286,11 @@ fun IPTVPlayerView(
                                 true
                             } else false
                         }
+                        // TV remote media / info keys
+                        Key.MediaPlayPause -> { viewModel.togglePlayPause(); showOsd = true; true }
+                        Key.MediaPlay -> { viewModel.isPlayerPlaying = true; showOsd = true; true }
+                        Key.MediaPause, Key.MediaStop -> { viewModel.isPlayerPlaying = false; showOsd = true; true }
+                        Key.Info, Key.Guide -> { showOsd = true; true }
                         Key.Zero, Key.NumPad0 -> { viewModel.inputZappingDigit('0'); true }
                         Key.One, Key.NumPad1 -> { viewModel.inputZappingDigit('1'); true }
                         Key.Two, Key.NumPad2 -> { viewModel.inputZappingDigit('2'); true }
