@@ -1863,7 +1863,9 @@ class SmartEngineTests {
             val resetDeadline = System.currentTimeMillis() + 3_000L
             while (System.currentTimeMillis() < resetDeadline) {
                 org.robolectric.shadows.ShadowLooper.idleMainLooper()
-                if (vm.customChannelOrder.value.isEmpty()) break
+                // Wait until both the in-memory state AND the DataStore write (IO dispatcher) finished.
+                val persistedEmpty = kotlinx.coroutines.runBlocking { settings.customChannelOrder.first().isEmpty() }
+                if (vm.customChannelOrder.value.isEmpty() && persistedEmpty) break
                 Thread.sleep(20)
             }
             kotlinx.coroutines.runBlocking {
