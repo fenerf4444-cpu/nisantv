@@ -305,7 +305,7 @@ enum class SmartCategoryTab(val label: String) {
     COCUK("Çocuk"),
     MUZIK("Müzik"),
     YEREL("Yerel"),
-    DUNYA("Dünya"),
+    DUNYA("Yabancı Kanallar"),
     RADYO("Radyo"),
     VOD("VOD"),
     EPG("Rehber")
@@ -575,6 +575,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // Active Category Navigation State
     private val _activeCategoryTab = MutableStateFlow(SmartCategoryTab.ALL)
     val activeCategoryTab: StateFlow<SmartCategoryTab> = _activeCategoryTab.asStateFlow()
+
+    // "Yabancı Kanallar" drill-down: country -> genre -> channels
+    private val _foreignCountry = MutableStateFlow<String?>(null)
+    val foreignCountry: StateFlow<String?> = _foreignCountry.asStateFlow()
+    private val _foreignGenre = MutableStateFlow<ForeignCatalog.Genre?>(null)
+    val foreignGenre: StateFlow<ForeignCatalog.Genre?> = _foreignGenre.asStateFlow()
+
+    fun selectForeignCountry(code: String?) {
+        _foreignCountry.value = code?.let { ForeignCatalog.normalizeCountry(it) }
+        _foreignGenre.value = null
+    }
+
+    fun selectForeignGenre(genre: ForeignCatalog.Genre?) {
+        _foreignGenre.value = genre
+        if (genre != null && !skipBackgroundStartupForTests) {
+            viewModelScope.launch(Dispatchers.Default + vmErrorHandler) {
+                val list = getChannelsForCategory(SmartCategoryTab.DUNYA)
+                if (list.isNotEmpty()) prewarmChannels(list, list.first())
+            }
+        }
+    }
+
+    /** Goes one level up in the foreign drill-down. Returns false when already at the top. */
+    fun foreignNavigateUp(): Boolean = when {
+        _foreignGenre.value != null -> { _foreignGenre.value = null; true }
+        _foreignCountry.value != null -> { _foreignCountry.value = null; true }
+        else -> false
+    }
 
     // Search Query State
     private val _searchQuery = MutableStateFlow("")
@@ -1056,7 +1084,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val hideDead: Boolean,
         val showAdult: Boolean,
         val includeVod: Boolean,
-        val intlEnabled: Boolean
+        val intlEnabled: Boolean,
+        val foreignCountry: String?,
+        val foreignGenre: ForeignCatalog.Genre?
     )
 
     private val categoryCache = ConcurrentHashMap<CategoryCacheKey, List<Channel>>(24)
@@ -1068,7 +1098,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return sorted.sortedBy { rankById[it.id] ?: Int.MAX_VALUE }
     }
 
-    fun getChannelsForCategory(tab: SmartCategoryTab): List<Channel> {
+    fun getChannelsForCategory(tab: SmartCategoryTab): List<Channel> =
+        computeChannelsForCategory(tab, _foreignCountry.value, _foreignGenre.value)
+
+    /** Every foreign channel (no country/genre filter) — used for the country & genre pickers. */
+    fun getForeignOverviewChannels(): List<Channel> =
+        computeChannelsForCategory(SmartCategoryTab.DUNYA, null, null)
+
+    private fun computeChannelsForCategory(
+        tab: SmartCategoryTab,
+        foreignCountry: String?,
+        foreignGenre: ForeignCatalog.Genre?
+    ): List<Channel> {
         val hideDead = isHideDeadFeedsEnabled.value
         val showAdult = isParentalUnlocked.value || pinHash.value == null
         val includeVod = isVodEnabled.value
@@ -1089,12 +1130,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             hideDead = hideDead,
             showAdult = showAdult,
             includeVod = includeVod,
-            intlEnabled = intlEnabled
+            intlEnabled = intlEnabled,
+            foreignCountry = if (tab == SmartCategoryTab.DUNYA) foreignCountry else null,
+            foreignGenre = if (tab == SmartCategoryTab.DUNYA) foreignGenre else null
         )
         categoryCache[cacheKey]?.let { return it }
 
         val raw = when (tab) {
-            SmartCategoryTab.ALL -> channels.filter { it.contentType != "VOD" && (intlEnabled || it.country == "TR" || it.groupName == "Dünya") }
+            // Turkish-first: the live list only shows Turkish channels; foreign ones live in "Yabancı Kanallar".
+            SmartCategoryTab.ALL -> channels.filter { it.contentType != "VOD" && !ForeignCatalog.isForeign(it) }
             SmartCategoryTab.FAVORITES -> favs
             SmartCategoryTab.RECENT -> recents
             SmartCategoryTab.GENEL -> channels.filter { it.groupName == "Genel" && it.contentType == "LIVE" }
@@ -1106,19 +1150,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             SmartCategoryTab.COCUK -> channels.filter { it.groupName == "Çocuk" }
             SmartCategoryTab.MUZIK -> channels.filter { it.groupName == "Müzik" }
             SmartCategoryTab.YEREL -> channels.filter { it.groupName == "Yerel" }
-            SmartCategoryTab.DUNYA -> channels.filter { ch ->
-                ch.groupName != "Yetişkin" && (
-                    ch.groupName == "Dünya" ||
-                        !ch.country.equals("TR", ignoreCase = true) ||
-                        ch.id in WORLD_BRIDGE_CHANNEL_IDS ||
-                        (intlEnabled && !ch.language.equals("TR", ignoreCase = true))
-                    )
-            }
+            SmartCategoryTab.DUNYA -> ForeignCatalog.filter(channels, foreignCountry, foreignGenre)
             SmartCategoryTab.RADYO -> channels.filter { it.groupName == "Radyo" || it.contentType == "RADIO" }
             SmartCategoryTab.VOD -> channels.filter { it.contentType == "VOD" }
             SmartCategoryTab.EPG -> channels.filter { it.contentType == "LIVE" }
         }
+        val turkishOnlyTab = tab != SmartCategoryTab.FAVORITES && tab != SmartCategoryTab.RECENT &&
+            tab != SmartCategoryTab.DUNYA && tab != SmartCategoryTab.VOD
         val filtered = raw
+            .let { list -> if (turkishOnlyTab) list.filter { !ForeignCatalog.isForeign(it) } else list }
             .distinctBy { it.id }
             .filter { ch ->
                 (!hideDead || !ChannelStreamStatus.isDeadForFilter(ch.streamStatus)) && (showAdult || ch.groupName != "Yetişkin")

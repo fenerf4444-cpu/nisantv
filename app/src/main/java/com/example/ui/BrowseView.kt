@@ -1,5 +1,9 @@
 package com.example.ui
 
+import kotlinx.coroutines.withContext
+
+import kotlinx.coroutines.Dispatchers
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -126,7 +130,7 @@ internal fun SmartCategoryTab.shortRailLabel(): String = when (this) {
     SmartCategoryTab.COCUK -> "Çocuk"
     SmartCategoryTab.MUZIK -> "Müzik"
     SmartCategoryTab.YEREL -> "Yerel"
-    SmartCategoryTab.DUNYA -> "Dünya"
+    SmartCategoryTab.DUNYA -> "Yabancı"
     SmartCategoryTab.RADYO -> "Radyo"
     SmartCategoryTab.VOD -> "VOD"
     SmartCategoryTab.EPG -> "Rehber"
@@ -212,43 +216,32 @@ fun BrowseView(
         }
     }
 
+    val foreignCountry by viewModel.foreignCountry.collectAsState()
+    val foreignGenre by viewModel.foreignGenre.collectAsState()
     val healthSortBucket = streamHealthMap.size / 20
-    val displayChannels = remember(
+    // Sorting/filtering hundreds of channels used to run on the main thread during composition,
+    // which caused visible jank on TV boxes. It now runs on a background dispatcher; the previous
+    // list stays on screen until the new one is ready.
+    val initialDisplayChannels = remember { viewModel.getChannelsForCategory(selectedTab) }
+    val displayChannels by produceState(
+        initialValue = initialDisplayChannels,
         allChannels, favorites, recentChannels, selectedTab, searchQuery,
         isParentalUnlocked, pinHash, isInternationalEnabled, isVodEnabled,
-        isHideDeadEnabled, worldSubFilter, intlLangFilter, intlQualityFilter,
+        isHideDeadEnabled, foreignCountry, foreignGenre,
         healthSortBucket, customChannelOrder
     ) {
-        val baseList = viewModel.getChannelsForCategory(selectedTab)
-
-        val intlFiltered = if (selectedTab == SmartCategoryTab.DUNYA) {
-            baseList.filter { ch ->
-                val subOk = worldSubFilter == "Tümü" ||
-                    viewModel.resolveWorldSubCategory(ch) == worldSubFilter
-                val langOk = when (intlLangFilter) {
-                    "TR" -> ch.language.equals("TR", ignoreCase = true)
-                    "EN" -> ch.language.equals("EN", ignoreCase = true)
-                    else -> true
+        value = withContext(Dispatchers.Default) {
+            val baseList = viewModel.getChannelsForCategory(selectedTab)
+            val q = searchQuery.trim().lowercase()
+            if (q.isEmpty()) {
+                baseList
+            } else {
+                baseList.filter {
+                    it.name.lowercase().contains(q) ||
+                        it.channelNumber.toString().contains(q) ||
+                        it.groupName.lowercase().contains(q) ||
+                        it.country.lowercase().contains(q)
                 }
-                val qualOk = when (intlQualityFilter) {
-                    "1080p+" -> ch.quality.contains("1080") || ch.quality.contains("4K")
-                    else -> true
-                }
-                subOk && langOk && qualOk
-            }
-        } else {
-            baseList
-        }
-
-        val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) {
-            intlFiltered
-        } else {
-            intlFiltered.filter {
-                it.name.lowercase().contains(q) ||
-                    it.channelNumber.toString().contains(q) ||
-                    it.groupName.lowercase().contains(q) ||
-                    it.country.lowercase().contains(q)
             }
         }
     }
@@ -258,11 +251,6 @@ fun BrowseView(
         if (idx >= 0) idx + 1 else (currentActiveChannel?.channelNumber ?: 1)
     }
 
-    LaunchedEffect(worldSubFilter, intlLangFilter, intlQualityFilter) {
-        if (selectedTab == SmartCategoryTab.DUNYA && displayChannels.isNotEmpty()) {
-            viewModel.prewarmChannels(displayChannels, currentActiveChannel)
-        }
-    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -1836,54 +1824,6 @@ private fun CategoryHeaderAndFilters(
             }
         }
 
-        if (selectedTab == SmartCategoryTab.DUNYA) {
-            val worldSubCategories = listOf(
-                "Tümü", "Ulusal", "Haber", "Spor", "Belgesel", "Sinema",
-                "Dizi", "Müzik", "Çocuk", "Ekonomi", "Eğitim", "Yaşam", "Yerel", "Radyo"
-            )
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items(worldSubCategories) { sub ->
-                    FilterChipButton(
-                        label = sub,
-                        active = worldSubFilter == sub,
-                        accent = NeonCyan,
-                        onClick = { onWorldSubFilterChange(sub) }
-                    )
-                }
-                items(listOf("Tümü", "TR", "EN")) { lang ->
-                    FilterChipButton(
-                        label = "Dil: $lang",
-                        active = intlLangFilter == lang,
-                        accent = SignalGold,
-                        onClick = { onLangFilterChange(lang) }
-                    )
-                }
-                item {
-                    FilterChipButton(
-                        label = if (intlQualityFilter == "1080p+") "1080p+" else "Kalite",
-                        active = intlQualityFilter == "1080p+",
-                        accent = LavenderViolet,
-                        onClick = onQualityFilterToggle
-                    )
-                }
-                if (!isInternationalEnabled) {
-                    item {
-                        FilterChipButton(
-                            label = "+ Global",
-                            active = false,
-                            accent = Color(0xFF22C55E),
-                            onClick = onEnableInternational
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -1975,6 +1915,46 @@ private fun BrowseModeSegmentedBar(
 
 @Composable
 private fun ChannelsBrowserArea(
+    selectedTab: SmartCategoryTab,
+    browseMode: ChannelBrowseMode,
+    displayChannels: List<Channel>,
+    currentActiveChannel: Channel?,
+    streamHealthMap: Map<String, com.example.data.StreamHealthEntity>,
+    viewModel: MainViewModel,
+    searchQuery: String,
+    isHideDeadEnabled: Boolean,
+    isNetworkOnline: Boolean,
+    remoteSearchResults: List<NexusSearchHit>,
+    isRemoteSearching: Boolean,
+    onSearchRemote: () -> Unit,
+    onSelectRemoteHit: (NexusSearchHit) -> Unit,
+    onSelectChannel: (Channel) -> Unit,
+    onLongPressChannel: (Channel) -> Unit = {},
+    onOpenEpgModal: (Channel) -> Unit,
+    minCardWidth: Dp,
+    modifier: Modifier = Modifier
+) {
+    if (selectedTab == SmartCategoryTab.DUNYA && searchQuery.isBlank()) {
+        ForeignChannelsBrowser(viewModel = viewModel, modifier = modifier) { contentModifier ->
+            ChannelsBrowserAreaContent(
+                selectedTab, browseMode, displayChannels, currentActiveChannel, streamHealthMap,
+                viewModel, searchQuery, isHideDeadEnabled, isNetworkOnline, remoteSearchResults,
+                isRemoteSearching, onSearchRemote, onSelectRemoteHit, onSelectChannel,
+                onLongPressChannel, onOpenEpgModal, minCardWidth, contentModifier
+            )
+        }
+    } else {
+        ChannelsBrowserAreaContent(
+            selectedTab, browseMode, displayChannels, currentActiveChannel, streamHealthMap,
+            viewModel, searchQuery, isHideDeadEnabled, isNetworkOnline, remoteSearchResults,
+            isRemoteSearching, onSearchRemote, onSelectRemoteHit, onSelectChannel,
+            onLongPressChannel, onOpenEpgModal, minCardWidth, modifier
+        )
+    }
+}
+
+@Composable
+private fun ChannelsBrowserAreaContent(
     selectedTab: SmartCategoryTab,
     browseMode: ChannelBrowseMode,
     displayChannels: List<Channel>,
