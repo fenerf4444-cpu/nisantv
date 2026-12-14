@@ -252,6 +252,8 @@ class FinalVersionUiTests {
             composeRule.onNodeWithTag("custom_m3u_save_button").performClick()
             composeRule.waitForIdle()
             assertEquals(0, composeRule.onAllNodesWithTag("custom_m3u_dialog").fetchSemanticsNodes().size)
+            // DataStore writes are asynchronous; wait for the persisted value to flow back.
+            composeRule.waitUntil(5_000) { viewModel.customM3uUrl.value == "https://secure.example/tv.m3u8" }
             assertEquals("https://secure.example/tv.m3u8", viewModel.customM3uUrl.value)
 
             // Clean up custom URL for test isolation
