@@ -186,20 +186,24 @@ class FinalVersionUiTests {
             composeRule.onNodeWithTag("tab_RECENT").assertIsDisplayed().performClick()
             composeRule.waitForIdle()
 
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("empty_state_card").fetchSemanticsNodes().isNotEmpty() }
             composeRule.onNodeWithTag("empty_state_card").assertIsDisplayed()
             composeRule.onNodeWithTag("empty_state_action_button").assertIsDisplayed().performClick()
             composeRule.waitForIdle()
 
             assertEquals(SmartCategoryTab.ALL, viewModel.activeCategoryTab.value)
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("empty_state_card").fetchSemanticsNodes().isEmpty() }
             assertEquals(0, composeRule.onAllNodesWithTag("empty_state_card").fetchSemanticsNodes().size)
 
             // Search query with zero matches shows actionable clear-search empty state
             viewModel.setSearchQuery("zzzz_olmayan_kanal_999")
             composeRule.waitForIdle()
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("empty_state_card").fetchSemanticsNodes().isNotEmpty() }
             composeRule.onNodeWithTag("empty_state_card").assertIsDisplayed()
             composeRule.onNodeWithTag("empty_state_action_button").assertIsDisplayed().performClick()
             composeRule.waitForIdle()
             assertEquals("", viewModel.searchQuery.value)
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("empty_state_card").fetchSemanticsNodes().isEmpty() }
             assertEquals(0, composeRule.onAllNodesWithTag("empty_state_card").fetchSemanticsNodes().size)
         } finally {
             controller.release()
