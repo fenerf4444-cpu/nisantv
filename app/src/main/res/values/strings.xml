@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Nisan TV</string>
+    <string name="category_favorites">⭐ Favorilerim</string>
+    <string name="category_recent">▶️ Son İzlenen</string>
+    <string name="parental_prompt">Lütfen 4 Haneli Ebeveyn PIN Kodunu Giriniz</string>
+    <string name="parental_invalid">Hatalı PIN! Lütfen tekrar deneyiniz.</string>
+    <string name="settings_title">Ayarlar</string>
+    <string name="settings_data_saver">Veri Tasarrufu Modu (Maks 1.5 Mbps)</string>
+    <string name="settings_pin_change">Ebeveyn Kilidi PIN Değiştir</string>
+    <string name="settings_hide_dead_links">Çalışmayan Kanalları Gizle</string>
+    <string name="settings_dark_mode">Karanlık Tema</string>
+    <string name="channel_health_checking">Lütfen Bekleyin, kanallar taranıyor…</string>
+    <string name="stream_error">Akış yürütülemedi. Sıradaki kanala geçiliyor…</string>
+    <string name="network_error_title">Ağ Bağlantısı Yok</string>
+    <string name="network_error_desc">Lütfen internet bağlantınızı kontrol edip tekrar deneyiniz.</string>
+    <string name="retry_button">Tekrar Dene</string>
+    <string name="offline_banner">Çevrimdışı Mod (Önbellekten Yükleniyor)</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "Nisan TV",
+  "description": "Nisan TV - Tactile Dark 3D & Claymorphism arayüzlü Türk ve dünya canlı yayınları, kategorize dünya kanalları, dinamik EPG ve yüksek hızlı yayın motoru",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
