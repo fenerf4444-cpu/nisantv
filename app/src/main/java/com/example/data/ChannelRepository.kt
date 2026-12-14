@@ -118,14 +118,16 @@ class ChannelRepository(
                                 !existing.backupUrls.contains("nowtv-live-ad.ercdn.net") ||
                                 !existing.backupUrls.contains("nowtv_720p.m3u8"))
                         val missingWebUrl = existing.officialWebUrl.isBlank() && seedCh.officialWebUrl.isNotBlank()
+                        val countryChanged = existing.sourceId == seedCh.sourceId && existing.country != seedCh.country
 
-                        if (hasBrokenLogo || hasDeadNowTvUrl || missingWebUrl) {
+                        if (hasBrokenLogo || hasDeadNowTvUrl || missingWebUrl || countryChanged) {
                             toUpsert.add(
                                 existing.copy(
                                     url = if (hasDeadNowTvUrl) seedCh.url else existing.url,
                                     backupUrls = if (hasDeadNowTvUrl) seedCh.backupUrls else existing.backupUrls,
                                     logoUrl = if (hasBrokenLogo) seedCh.logoUrl else existing.logoUrl,
                                     officialWebUrl = if (missingWebUrl) seedCh.officialWebUrl else existing.officialWebUrl,
+                                    country = if (countryChanged) seedCh.country else existing.country,
                                     streamStatus = if (hasDeadNowTvUrl) ChannelStreamStatus.VERIFYING else existing.streamStatus,
                                     isWorking = if (hasDeadNowTvUrl) false else existing.isWorking
                                 )

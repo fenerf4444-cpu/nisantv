@@ -23,6 +23,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build debug + release, run unit tests
         run: ./gradlew --no-configuration-cache assembleDebug bundleRelease assembleRelease testDebugUnitTest --stacktrace
+      - name: Show failed tests
+        if: failure()
+        run: |
+          for f in $(grep -l "<failure" -r app/build/test-results 2>/dev/null); do
+            echo "=== $f"; grep -A25 "<failure" "$f" | head -40
+          done
       - name: Upload APKs / AAB
         if: always()
         uses: actions/upload-artifact@v4

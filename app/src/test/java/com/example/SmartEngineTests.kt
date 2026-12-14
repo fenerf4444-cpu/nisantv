@@ -1163,14 +1163,16 @@ class SmartEngineTests {
         val vm = com.example.ui.MainViewModel(app)
         try {
             val worldChannels = vm.getChannelsForCategory(com.example.ui.SmartCategoryTab.DUNYA)
+            // "Yabancı Kanallar" only lists non-Turkish channels; Turkish ones stay in the Turkish tabs.
             assertTrue(worldChannels.any { it.id == "nhkworld.jp" })
-            assertTrue(worldChannels.any { it.id == "euronews.tr" })
+            assertTrue(worldChannels.any { it.id == "france24.en" })
             assertTrue(worldChannels.any { it.id == "redbulltv.sports" })
             assertTrue(worldChannels.any { it.id == "nasatv.doc" })
-            assertTrue(worldChannels.any { it.id == "trtturk.tr" })
+            assertFalse(worldChannels.any { it.id == "trtturk.tr" })
+            assertFalse(worldChannels.any { it.id == "euronews.tr" })
 
             val subCategories = worldChannels.map { vm.resolveWorldSubCategory(it) }.toSet()
-            assertTrue(subCategories.containsAll(listOf("Ulusal", "Haber", "Spor", "Belgesel")))
+            assertTrue(subCategories.containsAll(listOf("Haber", "Spor", "Belgesel")))
 
             assertEquals(
                 "Müzik",
