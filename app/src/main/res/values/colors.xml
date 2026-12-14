@@ -9,6 +9,7 @@
     <color name="white">#FFFFFFFF</color>
 
     <!-- Sophisticated Dark Palette -->
+    <color name="nisan_night">#FF070F2C</color>
     <color name="sophisticated_background">#0A0A0A</color>
     <color name="sophisticated_surface">#121212</color>
     <color name="sophisticated_primary">#BB86FC</color>

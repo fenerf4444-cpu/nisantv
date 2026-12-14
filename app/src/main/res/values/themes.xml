@@ -3,7 +3,7 @@
     <!-- Base application theme. -->
     <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar">
         <!-- Customize your theme here. -->
-        <item name="android:windowBackground">@color/sophisticated_background</item>
+        <item name="android:windowBackground">@drawable/launch_background</item>
         <item name="android:navigationBarColor">@color/sophisticated_background</item>
         <item name="android:statusBarColor">@color/sophisticated_background</item>
         <item name="android:windowLightStatusBar">false</item>
