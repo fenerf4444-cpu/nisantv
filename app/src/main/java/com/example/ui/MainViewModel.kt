@@ -714,9 +714,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     selectedChannelFlow = selectedChannel,
                     visibleChannelsFlow = visibleFlow
                 )
-                // Stagger heavy remote playlist/logo sync cleanly so first channel settles smoothly
-                delay(4500)
-                syncLiveSourcesInBackground()
+                // Heavy remote playlist/EPG/logo sync used to run on EVERY launch 4.5s after start,
+                // competing with the first stream for bandwidth/CPU and rewriting the whole channel
+                // table (which re-sorted every list). Now it only runs when the cached catalog is
+                // stale or too small, and only after the first channel has had time to start.
+                delay(STARTUP_SYNC_GRACE_MS)
+                if (shouldRunStartupSync()) {
+                    syncLiveSourcesInBackground()
+                }
                 schedulePeriodicHealthChecks()
             }
         }
@@ -768,6 +773,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun shouldRunStartupSync(): Boolean {
+        val lastSync = runCatching { settingsManager.lastFullSyncAt.first() }.getOrDefault(0L)
+        val intervalMs = TimeUnit.HOURS.toMillis(syncIntervalHours.value.coerceIn(6, 24).toLong())
+        return StartupSyncPolicy.shouldSync(
+            nowMs = System.currentTimeMillis(),
+            lastFullSyncAtMs = lastSync,
+            intervalMs = intervalMs,
+            cachedChannelCount = allChannels.value.size
+        )
+    }
+
     fun syncLiveSourcesInBackground() {
         if (_isSyncingSources.value) return
         if (!skipBackgroundStartupForTests && !_isNetworkOnline.value && !checkCurrentNetworkOnline()) {
@@ -788,6 +804,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     result.onSuccess { merged ->
                         if (merged.activeSourceCount > 0) {
                             hasCompletedOnlineSync = true
+                            runCatching { settingsManager.markFullSyncCompleted() }
                             _liveSourcesStatus.value = "${merged.activeSourceCount} kaynak aktif"
                         } else {
                             _liveSourcesStatus.value = "Önbellekteki kanallar gösteriliyor"
@@ -1755,5 +1772,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {
             }
         }
+    }
+}
+
+private const val STARTUP_SYNC_GRACE_MS = 7_000L
+
+/** Decides whether the heavy catalog sync should run at app start. Pure & unit-testable. */
+object StartupSyncPolicy {
+    const val MIN_HEALTHY_CATALOG = 60
+
+    fun shouldSync(nowMs: Long, lastFullSyncAtMs: Long, intervalMs: Long, cachedChannelCount: Int): Boolean {
+        if (cachedChannelCount < MIN_HEALTHY_CATALOG) return true
+        if (lastFullSyncAtMs <= 0L || lastFullSyncAtMs > nowMs) return true
+        return nowMs - lastFullSyncAtMs >= intervalMs
     }
 }

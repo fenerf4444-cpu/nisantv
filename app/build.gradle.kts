@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -23,7 +25,7 @@ android {
   // Release signing is read from environment variables or keystore.properties (never committed).
   // When no keystore is configured the release build is produced unsigned so CI and
   // contributors can still build it; Play App Signing re-signs the bundle anyway.
-  val keystoreProps = java.util.Properties().apply {
+  val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
   }

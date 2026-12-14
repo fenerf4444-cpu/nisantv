@@ -84,6 +84,14 @@ class SettingsManager(private val context: Context) {
         val HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("haptic_feedback_enabled")
         val BUFFER_PROFILE = stringPreferencesKey("buffer_profile")
         val CUSTOM_M3U_URL = stringPreferencesKey("custom_m3u_url")
+        val LAST_FULL_SYNC_AT = longPreferencesKey("last_full_sync_at")
+    }
+
+    /** Wall-clock time of the last successful full playlist sync (0 = never). */
+    val lastFullSyncAt: Flow<Long> = context.dataStore.data.map { it[LAST_FULL_SYNC_AT] ?: 0L }
+
+    suspend fun markFullSyncCompleted(atMs: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { it[LAST_FULL_SYNC_AT] = atMs }
     }
 
     val lastChannelId: Flow<String?> = context.dataStore.data.map { it[LAST_CHANNEL_ID] }
@@ -94,7 +102,7 @@ class SettingsManager(private val context: Context) {
     val uiDesignStyle: Flow<UiDesignStyle> = context.dataStore.data.map { UiDesignStyle.fromStored(it[UI_DESIGN_STYLE]) }
     val aspectRatio: Flow<Int> = context.dataStore.data.map { it[ASPECT_RATIO] ?: 0 }
     val sleepTimer: Flow<Int> = context.dataStore.data.map { it[SLEEP_TIMER] ?: 0 }
-    val isInternationalEnabled: Flow<Boolean> = context.dataStore.data.map { it[ENABLE_INTERNATIONAL] ?: false }
+    val isInternationalEnabled: Flow<Boolean> = context.dataStore.data.map { it[ENABLE_INTERNATIONAL] ?: true }
     val isVodEnabled: Flow<Boolean> = context.dataStore.data.map { it[ENABLE_VOD] ?: true }
     val preferredCountry: Flow<String> = context.dataStore.data.map { it[PREFERRED_COUNTRY] ?: "ALL" }
     val preferredLanguage: Flow<String> = context.dataStore.data.map { it[PREFERRED_LANGUAGE] ?: "ALL" }

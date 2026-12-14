@@ -71,6 +71,8 @@ class StreamPrefetchEngine(
     ) {
         continuousJob?.cancel()
         continuousJob = scope.launch(Dispatchers.IO) {
+            // Let the first channel start playing before we fire dozens of probe requests.
+            delay(STARTUP_PREFETCH_GRACE_MS)
             combine(
                 selectedChannelFlow.map { it?.id }.distinctUntilChanged(),
                 visibleChannelsFlow.distinctUntilChanged { old, new ->
@@ -318,3 +320,5 @@ class StreamPrefetchEngine(
         }
     }
 }
+
+private const val STARTUP_PREFETCH_GRACE_MS = 4_000L
