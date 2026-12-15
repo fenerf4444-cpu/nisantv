@@ -272,7 +272,10 @@ class SmartEngineTests {
                 isUnknownHost = true
             )
         )
-        assertFalse(com.example.data.UrlSecurityValidator.isSafeStreamUrl("http://insecure-random-cdn.example/live.m3u8"))
+        // Plain-HTTP broadcaster *streams* are playable; private hosts and HTTP *playlists* are not.
+        assertTrue(com.example.data.UrlSecurityValidator.isSafeStreamUrl("http://insecure-random-cdn.example/live.m3u8"))
+        assertFalse(com.example.data.UrlSecurityValidator.isSafeStreamUrl("http://192.168.1.10/live.m3u8"))
+        assertFalse(com.example.data.UrlSecurityValidator.isSafePlaylistUrl("http://insecure-random-cdn.example/list.m3u"))
         assertEquals(
             "https://trkvz-live.ercdn.net/atv/atv.m3u8",
             com.example.data.UrlSecurityValidator.preferHttps("http://trkvz-live.ercdn.net/atv/atv.m3u8")
