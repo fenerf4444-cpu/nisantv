@@ -387,7 +387,7 @@ fun IPTVPlayerView(
             )
         }
 
-        // LAYER 0.7: Mobile/Tablet Vertical Swipe Gestures (Left = Volume, Right = Brightness)
+        // LAYER 0.7: Mobile/Tablet Vertical Swipe Gestures (Left edge = Volume, Middle = Channel up/down, Right edge = Brightness)
         if (!playerController.deviceProfile.isTvDevice &&
             !isInPipMode &&
             !isSplashVisible &&
@@ -405,9 +405,24 @@ fun IPTVPlayerView(
                     .pointerInput(containerWidthPx, containerHeightPx) {
                         var isLeftSide = true
                         var accumVal = 0f
+                        var zone = SwipeChannelGesture.Zone.CHANNEL
+                        var zapDy = 0f
+                        val zapMinPx = 56.dp.toPx()
                         detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (zone == SwipeChannelGesture.Zone.CHANNEL) {
+                                    when (SwipeChannelGesture.decide(zapDy, containerHeightPx, zapMinPx)) {
+                                        1 -> { viewModel.selectNextChannel(); showOsd = true }
+                                        -1 -> { viewModel.selectPreviousChannel(); showOsd = true }
+                                    }
+                                }
+                                zapDy = 0f
+                            },
+                            onDragCancel = { zapDy = 0f },
                             onDragStart = { offset ->
-                                isLeftSide = offset.x < containerWidthPx * 0.5f
+                                zone = SwipeChannelGesture.zoneFor(offset.x, containerWidthPx)
+                                zapDy = 0f
+                                isLeftSide = zone == SwipeChannelGesture.Zone.VOLUME
                                 accumVal = if (isLeftSide) {
                                     currentVolState.toFloat()
                                 } else {
@@ -416,6 +431,10 @@ fun IPTVPlayerView(
                             },
                             onVerticalDrag = { change, dragAmount ->
                                 change.consume()
+                                if (zone == SwipeChannelGesture.Zone.CHANNEL) {
+                                    zapDy += dragAmount
+                                    return@detectVerticalDragGestures
+                                }
                                 val deltaPct = (-dragAmount / (containerHeightPx * 0.65f)) * 100f
                                 accumVal = (accumVal + deltaPct).coerceIn(if (isLeftSide) 0f else 10f, 100f)
                                 val rounded = accumVal.roundToInt()
