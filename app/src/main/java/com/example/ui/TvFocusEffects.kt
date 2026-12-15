@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -86,3 +87,22 @@ fun Modifier.tvFocusGlow(
             )
         }
 }
+
+/**
+ * Lets a channel list hand the D-pad cursor to its FIRST item whenever focus enters the list
+ * (e.g. pressing RIGHT from the category rail), instead of whatever item is nearest on screen.
+ */
+class FirstItemFocus {
+    val requester = androidx.compose.ui.focus.FocusRequester()
+    var isAttached by androidx.compose.runtime.mutableStateOf(false)
+        internal set
+}
+
+fun Modifier.firstItemFocus(holder: FirstItemFocus?, index: Int): Modifier =
+    if (holder == null || index != 0) this else composed {
+        androidx.compose.runtime.DisposableEffect(holder) {
+            holder.isAttached = true
+            onDispose { holder.isAttached = false }
+        }
+        this.focusRequester(holder.requester)
+    }

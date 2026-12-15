@@ -1155,19 +1155,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             SmartCategoryTab.VOD -> channels.filter { it.contentType == "VOD" }
             SmartCategoryTab.EPG -> channels.filter { it.contentType == "LIVE" }
         }
+        val curatedCategories = curatedCategoriesFor(tab)
+        // A curated channel always shows up in its category, even if the source labelled its group differently.
+        val rawWithCurated = if (curatedCategories.size == 1) {
+            val cat = curatedCategories.first()
+            val extra = channels.filter { it.contentType != "VOD" && !ForeignCatalog.isForeign(it) && CuratedChannelOrder.matches(it, cat) }
+            if (extra.isEmpty()) raw else raw + extra
+        } else {
+            raw
+        }
         val turkishOnlyTab = tab != SmartCategoryTab.FAVORITES && tab != SmartCategoryTab.RECENT &&
             tab != SmartCategoryTab.DUNYA && tab != SmartCategoryTab.VOD
-        val filtered = raw
+        val filtered = rawWithCurated
             .let { list -> if (turkishOnlyTab) list.filter { !ForeignCatalog.isForeign(it) } else list }
             .distinctBy { it.id }
             .filter { ch ->
                 (!hideDead || !ChannelStreamStatus.isDeadForFilter(ch.streamStatus)) && (showAdult || ch.groupName != "Yetişkin")
             }
         val smartSorted = ChannelSmartSorter.sort(filtered, healthMap)
-        val sorted = applyCustomChannelOrder(smartSorted, customOrder)
+        val curatedSorted = CuratedChannelOrder.apply(smartSorted, curatedCategories)
+        val sorted = applyCustomChannelOrder(curatedSorted, customOrder)
         if (categoryCache.size > 32) categoryCache.clear()
         categoryCache[cacheKey] = sorted
         return sorted
+    }
+
+    private fun curatedCategoriesFor(tab: SmartCategoryTab): List<CuratedChannelOrder.Category> = when (tab) {
+        SmartCategoryTab.GENEL -> listOf(CuratedChannelOrder.Category.ULUSAL)
+        SmartCategoryTab.HABER -> listOf(CuratedChannelOrder.Category.HABER)
+        SmartCategoryTab.SPOR -> listOf(CuratedChannelOrder.Category.SPOR)
+        SmartCategoryTab.COCUK -> listOf(CuratedChannelOrder.Category.COCUK)
+        SmartCategoryTab.MUZIK -> listOf(CuratedChannelOrder.Category.MUZIK)
+        SmartCategoryTab.ALL, SmartCategoryTab.EPG -> CuratedChannelOrder.Category.entries.toList()
+        else -> emptyList()
     }
 
     fun moveChannelInCategory(

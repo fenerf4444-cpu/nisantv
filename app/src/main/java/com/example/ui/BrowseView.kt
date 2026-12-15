@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.example.ui
 
 import kotlinx.coroutines.withContext
@@ -196,6 +198,7 @@ fun BrowseView(
     val railFocusRequester = remember { FocusRequester() }
     val previewFocusRequester = remember { FocusRequester() }
     val channelAreaFocusRequester = remember { FocusRequester() }
+    val firstChannelFocus = remember { FirstItemFocus() }
 
     val currentActiveChannel = selectedChannel
 
@@ -439,6 +442,10 @@ fun BrowseView(
                                 .focusProperties {
                                     left = railFocusRequester
                                     right = previewFocusRequester
+                                    // Entering the channel list always starts at the first channel.
+                                    enter = {
+                                        if (firstChannelFocus.isAttached) firstChannelFocus.requester else FocusRequester.Default
+                                    }
                                 }
                         ) {
                             CategoryHeaderAndFilters(
@@ -480,6 +487,7 @@ fun BrowseView(
                                 onSelectChannel = { ch -> viewModel.selectChannel(ch) },
                                 onLongPressChannel = { ch -> reorderChannelTarget = ch },
                                 onOpenEpgModal = { ch -> epgDetailChannel = ch },
+                                firstItemFocus = firstChannelFocus,
                                 minCardWidth = if (isTv) 114.dp else 94.dp,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -776,6 +784,7 @@ fun BrowseView(
                     onSelectChannel = { ch -> viewModel.selectChannel(ch) },
                     onLongPressChannel = { ch -> reorderChannelTarget = ch },
                     onOpenEpgModal = { ch -> epgDetailChannel = ch },
+                    firstItemFocus = firstChannelFocus,
                     minCardWidth = if (isTabletPortrait) 102.dp else 94.dp,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1930,7 +1939,8 @@ private fun ChannelsBrowserArea(
     onLongPressChannel: (Channel) -> Unit = {},
     onOpenEpgModal: (Channel) -> Unit,
     minCardWidth: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    firstItemFocus: FirstItemFocus? = null
 ) {
     if (selectedTab == SmartCategoryTab.DUNYA && searchQuery.isBlank()) {
         ForeignChannelsBrowser(viewModel = viewModel, modifier = modifier) { contentModifier ->
@@ -1938,7 +1948,7 @@ private fun ChannelsBrowserArea(
                 selectedTab, browseMode, displayChannels, currentActiveChannel, streamHealthMap,
                 viewModel, searchQuery, isHideDeadEnabled, isNetworkOnline, remoteSearchResults,
                 isRemoteSearching, onSearchRemote, onSelectRemoteHit, onSelectChannel,
-                onLongPressChannel, onOpenEpgModal, minCardWidth, contentModifier
+                onLongPressChannel, onOpenEpgModal, minCardWidth, contentModifier, firstItemFocus
             )
         }
     } else {
@@ -1946,7 +1956,7 @@ private fun ChannelsBrowserArea(
             selectedTab, browseMode, displayChannels, currentActiveChannel, streamHealthMap,
             viewModel, searchQuery, isHideDeadEnabled, isNetworkOnline, remoteSearchResults,
             isRemoteSearching, onSearchRemote, onSelectRemoteHit, onSelectChannel,
-            onLongPressChannel, onOpenEpgModal, minCardWidth, modifier
+            onLongPressChannel, onOpenEpgModal, minCardWidth, modifier, firstItemFocus
         )
     }
 }
@@ -1970,7 +1980,8 @@ private fun ChannelsBrowserAreaContent(
     onLongPressChannel: (Channel) -> Unit = {},
     onOpenEpgModal: (Channel) -> Unit,
     minCardWidth: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    firstItemFocus: FirstItemFocus? = null
 ) {
     val palette = LocalNeumorphicPalette.current
     Column(modifier = modifier) {
@@ -2074,8 +2085,20 @@ private fun ChannelsBrowserAreaContent(
         val rowListState = rememberLazyListState()
         val epgListState = rememberLazyListState()
 
-        LaunchedEffect(currentActiveChannel?.id, selectedTab, browseMode, displayChannels.size) {
+        // Every category opens at its first channel.
+        LaunchedEffect(selectedTab, browseMode) {
+            runCatching {
+                gridState.scrollToItem(0)
+                rowListState.scrollToItem(0)
+                epgListState.scrollToItem(0)
+            }
+        }
+        // Follow the playing channel only when it actually changes (zapping), not when a category opens.
+        var lastFollowedChannelId by remember { mutableStateOf(currentActiveChannel?.id) }
+        LaunchedEffect(currentActiveChannel?.id) {
             val activeId = currentActiveChannel?.id ?: return@LaunchedEffect
+            if (activeId == lastFollowedChannelId) return@LaunchedEffect
+            lastFollowedChannelId = activeId
             val idx = displayChannels.indexOfFirst { it.id == activeId }
             if (idx >= 0) {
                 when {
@@ -2161,6 +2184,7 @@ private fun ChannelsBrowserAreaContent(
                             contentType = { _, _ -> "channel_card" }
                         ) { index, channel ->
                             ChannelCard(
+                                modifier = Modifier.firstItemFocus(firstItemFocus, index),
                                 channel = channel,
                                 currentProgram = viewModel.currentPrograms[channel.id],
                                 isSelected = currentActiveChannel?.id == channel.id,
@@ -2186,6 +2210,7 @@ private fun ChannelsBrowserAreaContent(
                             contentType = { _, _ -> "channel_row" }
                         ) { index, channel ->
                             ChannelRowItem(
+                                modifier = Modifier.firstItemFocus(firstItemFocus, index),
                                 channel = channel,
                                 currentProgram = viewModel.currentPrograms[channel.id],
                                 isSelected = currentActiveChannel?.id == channel.id,
@@ -2209,6 +2234,7 @@ private fun ChannelsBrowserAreaContent(
                         onSelectChannel = onSelectChannel,
                         onToggleFavorite = { viewModel.toggleFavorite(it) },
                         onLongPressChannel = onLongPressChannel,
+                        firstItemFocus = firstItemFocus,
                         modifier = contentModifier
                     )
                 }

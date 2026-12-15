@@ -68,6 +68,7 @@ fun ClassicUyduChannelList(
     onSelectChannel: (Channel) -> Unit,
     onToggleFavorite: (Channel) -> Unit,
     onLongPressChannel: (Channel) -> Unit = onToggleFavorite,
+    firstItemFocus: FirstItemFocus? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNeumorphicPalette.current
@@ -80,10 +81,17 @@ fun ClassicUyduChannelList(
         channels.indexOfFirst { it.id == activeInfoChannel?.id }.coerceAtLeast(0)
     }
 
-    LaunchedEffect(selectedChannel?.id, channels.size) {
-        val idx = channels.indexOfFirst { it.id == selectedChannel?.id }
+    // Each category starts at its first channel; afterwards follow the playing channel when it changes.
+    LaunchedEffect(categoryLabel) { runCatching { listState.scrollToItem(0) } }
+    var lastFollowedId by remember { mutableStateOf(selectedChannel?.id) }
+    LaunchedEffect(selectedChannel?.id) {
+        val id = selectedChannel?.id ?: return@LaunchedEffect
+        if (id == lastFollowedId) return@LaunchedEffect
+        lastFollowedId = id
+        val idx = channels.indexOfFirst { it.id == id }
         if (idx >= 0) {
-            listState.animateScrollToItem((idx - 2).coerceAtLeast(0))
+            val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+            if (!visible) listState.animateScrollToItem((idx - 2).coerceAtLeast(0))
         }
     }
 
@@ -222,6 +230,7 @@ fun ClassicUyduChannelList(
                 contentType = { _, _ -> "uydu_row" }
             ) { index, channel ->
                 ClassicUyduRow(
+                    modifier = Modifier.firstItemFocus(firstItemFocus, index),
                     index = index,
                     channel = channel,
                     isSelected = selectedChannel?.id == channel.id,
@@ -313,7 +322,8 @@ private fun ClassicUyduRow(
     onFocusGained: () -> Unit,
     onSelect: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onLongPress: () -> Unit = onToggleFavorite
+    onLongPress: () -> Unit = onToggleFavorite,
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalNeumorphicPalette.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -333,7 +343,7 @@ private fun ClassicUyduRow(
     }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .testTag("uydu_row_${channel.id}")
             .fillMaxWidth()
             .height(42.dp)
