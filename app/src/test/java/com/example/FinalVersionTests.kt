@@ -131,8 +131,8 @@ class FinalVersionUiTests {
             // Vertical swipe on player left zone opens transient Liquid Glass volume gesture HUD
             composeRule.onNodeWithTag("player_root").performTouchInput {
                 swipe(
-                    start = androidx.compose.ui.geometry.Offset(left + width * 0.25f, centerY + 80f),
-                    end = androidx.compose.ui.geometry.Offset(left + width * 0.25f, centerY - 80f),
+                    start = androidx.compose.ui.geometry.Offset(left + width * 0.12f, centerY + 80f),
+                    end = androidx.compose.ui.geometry.Offset(left + width * 0.12f, centerY - 80f),
                     durationMillis = 120L
                 )
             }
