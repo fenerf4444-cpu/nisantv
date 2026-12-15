@@ -1347,9 +1347,7 @@ private fun ActivePreviewInfoDeck(
                 }
             }
 
-            if (channel.officialWebUrl.isNotBlank() &&
-                (effectiveStatus != ChannelStreamStatus.WORKING || channel.url.isBlank())
-            ) {
+            if (false) { // official website redirect removed (user request)
                 var webFocused by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier
@@ -1625,7 +1623,7 @@ private fun PortraitQuickControlStrip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            if (channel.officialWebUrl.isNotBlank() && effectiveStatus != ChannelStreamStatus.WORKING) {
+            if (false) { // official website redirect removed (user request)
                 DeckCircleAction(
                     icon = Icons.Rounded.Language,
                     contentDescription = "Resmî Web Sitesinde İzle",

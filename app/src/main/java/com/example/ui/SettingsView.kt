@@ -1272,11 +1272,11 @@ private fun SettingsLivePreviewPane(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        CompactPlayerView(
+        // No second live video surface inside Settings: moving the hardware decoder between two
+        // views crashed some Android TV boxes. Playback keeps running in the background.
+        SettingsNowPlayingPoster(
             channel = channel,
-            viewModel = viewModel,
-            playerController = playerController,
-            onExpandFullscreen = onOpenPlayer,
+            onOpenPlayer = onOpenPlayer,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
@@ -1426,55 +1426,13 @@ private fun SettingsLivePreviewStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        BoxWithConstraints(
+        SettingsNowPlayingPoster(
+            channel = channel,
+            onOpenPlayer = onOpenPlayer,
             modifier = Modifier
                 .width(136.dp)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color.Black)
-                .clickable(onClick = onOpenPlayer)
-        ) {
-            val dynamicResize = computeProportionalResizeMode(
-                aspectMode = aspectRatioMode,
-                containerWidth = constraints.maxWidth.toFloat(),
-                containerHeight = constraints.maxHeight.toFloat(),
-                videoWidth = playerController.videoWidth,
-                videoHeight = playerController.videoHeight
-            )
-            var stripPlayerView by remember { mutableStateOf<PlayerView?>(null) }
-            DisposableEffect(playerController) {
-                onDispose { stripPlayerView?.let { playerController.detachPlayerView(it) } }
-            }
-            AndroidView(
-                factory = { ctx ->
-                    (LayoutInflater.from(ctx).inflate(R.layout.player_texture_view, null, false) as PlayerView).apply {
-                        useController = false
-                        resizeMode = dynamicResize
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        stripPlayerView = this
-                        playerController.attachPlayerView(this)
-                    }
-                },
-                update = { view ->
-                    if (stripPlayerView !== view || view.player !== playerController.exoPlayer) {
-                        stripPlayerView = view
-                        playerController.attachPlayerView(view)
-                    }
-                    if (view.resizeMode != dynamicResize) {
-                        view.resizeMode = dynamicResize
-                    }
-                },
-                onRelease = { view -> playerController.detachPlayerView(view) },
-                modifier = Modifier.fillMaxSize()
-            )
-            if (!playerController.hasRenderedCurrentChannelFrame &&
-                playerController.isBuffering &&
-                channel.contentType != "RADIO" &&
-                playerController.playbackError == null
-            ) {
-                Box(modifier = Modifier.fillMaxSize().background(Color(0xFF060B14)))
-            }
-        }
+        )
 
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.SpaceBetween) {
             Text(
@@ -1822,5 +1780,44 @@ private fun DesignStyleOptionCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun SettingsNowPlayingPoster(
+    channel: Channel,
+    onOpenPlayer: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .testTag("settings_now_playing_poster")
+            .tvFocusGlow(isFocused = focused, cornerRadius = 10.dp, focusedScale = 1.03f, borderWidth = 2.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                Brush.linearGradient(listOf(Color(0xFF0E2257), Color(0xFF060F2E)))
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onOpenPlayer),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            ChannelLogoBadge(
+                channel = channel,
+                cornerRadius = 8.dp,
+                modifier = Modifier
+                    .width(64.dp)
+                    .height(42.dp)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "▶ Tam ekrana dön",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFF5B82E),
+                maxLines = 1
+            )
+        }
     }
 }

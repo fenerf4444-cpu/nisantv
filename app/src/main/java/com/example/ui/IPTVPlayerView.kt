@@ -477,13 +477,18 @@ fun IPTVPlayerView(
             }
         }
 
-        if ((playbackError != null || streamUrls.isEmpty()) && !isInPipMode && !isSplashVisible) {
-            val statusMessage = playbackError ?: when {
-                channel.officialWebUrl.isNotBlank() ->
-                    "Doğrudan yayın akışı şu anda kullanılamıyor. Kanalın resmî web yayınını açabilirsiniz."
-                else ->
-                    "Bu kanal için aktif yayın kaynağı bulunamadı."
+        // Connection dropped: silently reconnect a few times before asking the user to do anything.
+        var autoRetryCount by remember(channel.id) { mutableStateOf(0) }
+        LaunchedEffect(playbackError, channel.id) {
+            if (playbackError != null && streamUrls.isNotEmpty() && autoRetryCount < 3) {
+                kotlinx.coroutines.delay(4_000L + autoRetryCount * 3_000L)
+                autoRetryCount++
+                playerController.retry()
             }
+        }
+
+        if ((playbackError != null || streamUrls.isEmpty()) && !isInPipMode && !isSplashVisible) {
+            val statusMessage = playbackError ?: "Bu kanal için şu anda çalışan bir yayın kaynağı bulunamadı."
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -562,49 +567,22 @@ fun IPTVPlayerView(
                             }
                         }
                     }
-                    if (channel.officialWebUrl.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        var webBtnFocused by remember { mutableStateOf(false) }
-                        Row(
-                            modifier = Modifier
-                                .testTag("player_official_web_button")
-                                .defaultMinSize(minHeight = 48.dp)
-                                .tvFocusGlow(isFocused = webBtnFocused, cornerRadius = 12.dp, focusedScale = 1.04f)
-                                .claymorphicCard(
-                                    cornerRadius = 12.dp,
-                                    elevation = 5.dp,
-                                    surfaceColor = Color(0xFF0E293D),
-                                    accentTint = NeonCyan
-                                )
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, NeonCyan.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                                .onFocusChanged { webBtnFocused = it.isFocused }
-                                .clickable {
-                                    try {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(channel.officialWebUrl)).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        context.startActivity(intent)
-                                    } catch (_: Exception) {
-                                    }
-                                }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Language,
-                                contentDescription = "Resmî Web Sitesinde İzle",
-                                tint = NeonCyan,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Resmî Web Sitesinde İzle",
-                                color = NeonCyan,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.sp
-                            )
-                        }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    var nextBtnFocused by remember { mutableStateOf(false) }
+                    Box(
+                        modifier = Modifier
+                            .testTag("player_next_channel_button")
+                            .defaultMinSize(minHeight = 48.dp)
+                            .tvFocusGlow(isFocused = nextBtnFocused, cornerRadius = 12.dp, focusedScale = 1.04f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF0E293D))
+                            .border(1.dp, NeonCyan.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                            .onFocusChanged { nextBtnFocused = it.isFocused }
+                            .clickable { viewModel.selectNextChannel() }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Sonraki Kanal", color = NeonCyan, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                     }
                 }
             }
