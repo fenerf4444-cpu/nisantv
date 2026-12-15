@@ -76,7 +76,8 @@ object CuratedChannelOrder {
         val nameKey = normalize(channel.name)
         index[nameKey]?.let { return it }
         // Only fall back to the id when the name gave nothing (ids are less reliable).
-        return keysOf(channel).firstNotNullOfOrNull { index[it] }
+        // Very short id keys (e.g. "a") would collide with short names like ATV -> "a", so skip them.
+        return keysOf(channel).filter { it != nameKey && it.length >= 3 }.firstNotNullOfOrNull { index[it] }
     }
 
     fun matches(channel: Channel, category: Category): Boolean = rankOf(channel, category) != null
