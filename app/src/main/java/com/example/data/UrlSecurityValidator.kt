@@ -63,7 +63,9 @@ object UrlSecurityValidator {
         return when (scheme) {
             "https" -> UrlValidationResult.VALID_HTTPS
             "http" -> {
-                if (allowedHttpHosts.contains(host) && !isPrivateOrLocalAttackHost(host)) {
+                // Many free broadcaster streams are still plain HTTP; allow them for *streams*
+                // (never for playlists/config) as long as they don't target local/private hosts.
+                if ((allowedHttpHosts.contains(host) || allowAnyApprovedStreamHttp) && !isPrivateOrLocalAttackHost(host)) {
                     UrlValidationResult.VALID_ALLOWED_HTTP
                 } else {
                     UrlValidationResult.REJECTED_CLEARTEXT_HOST
@@ -79,7 +81,7 @@ object UrlSecurityValidator {
     }
 
     fun isSafeStreamUrl(rawUrl: String?): Boolean {
-        val result = validateStreamOrPlaylistUrl(rawUrl, allowAnyApprovedStreamHttp = false)
+        val result = validateStreamOrPlaylistUrl(rawUrl, allowAnyApprovedStreamHttp = true)
         return result == UrlValidationResult.VALID_HTTPS || result == UrlValidationResult.VALID_ALLOWED_HTTP
     }
 

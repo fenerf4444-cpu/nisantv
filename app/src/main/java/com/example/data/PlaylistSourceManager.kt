@@ -77,7 +77,7 @@ class PlaylistSourceManager(
     private val v2CatalogDao: V2CatalogDao? = null,
     private val v3SyncDao: V3SyncDao? = null,
     private val nexusBaseUrl: String = "https://dearbulut.github.io/iptv",
-    private val iptvOrgApiBaseUrl: String = "https://iptv-org.github.io/api"
+    private val iptvOrgApiBaseUrl: String = "https://raw.githubusercontent.com/iptv-org/api/gh-pages"
 ) {
 
     private val appContext: Context? = context?.applicationContext
@@ -152,14 +152,14 @@ class PlaylistSourceManager(
             ),
             PlaylistSourceSpec(
                 name = "Nexonic Verified",
-                url = "https://nexonic-technologies.github.io/nexonic-iptv/playlists/verified.m3u",
+                url = "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/verified.m3u",
                 priority = 2,
                 reliability = 0.90f,
                 sourceId = "nexonic_verified"
             ),
             PlaylistSourceSpec(
                 name = "Nexonic (TR M3U)",
-                url = "https://nexonic-technologies.github.io/nexonic-iptv/playlists/countries/tr.m3u",
+                url = "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/countries/tr.m3u",
                 priority = 2,
                 reliability = 0.88f,
                 sourceId = "nexonic_tr"
@@ -173,7 +173,7 @@ class PlaylistSourceManager(
             ),
             PlaylistSourceSpec(
                 name = "iptv-org (TR Countries)",
-                url = "https://iptv-org.github.io/iptv/countries/tr.m3u",
+                url = "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/countries/tr.m3u",
                 priority = 2,
                 reliability = 0.90f,
                 sourceId = "iptv_org_tr_countries"
@@ -187,7 +187,7 @@ class PlaylistSourceManager(
             ),
             PlaylistSourceSpec(
                 name = "iptv-org (Türkçe Dil)",
-                url = "https://iptv-org.github.io/iptv/languages/tur.m3u",
+                url = "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/languages/tur.m3u",
                 priority = 3,
                 reliability = 0.86f,
                 sourceId = "iptv_org_tur"
@@ -213,20 +213,6 @@ class PlaylistSourceManager(
                 reliability = 0.82f,
                 sourceId = "rideordie_v2"
             ),
-            PlaylistSourceSpec(
-                name = "rideordie16/tv (v1)",
-                url = "https://raw.githubusercontent.com/rideordie16/tv/main/tv.m3u",
-                priority = 4,
-                reliability = 0.80f,
-                sourceId = "rideordie_v1"
-            ),
-            PlaylistSourceSpec(
-                name = "rideordie16/tv (TinyURL)",
-                url = "http://tinyurl.com/TV2M3",
-                priority = 5,
-                reliability = 0.72f,
-                sourceId = "rideordie_tiny"
-            )
         )
 
     private val internationalSources: List<PlaylistSourceSpec>
@@ -249,7 +235,7 @@ class PlaylistSourceManager(
             ),
             PlaylistSourceSpec(
                 name = "iptv-org (Global Index)",
-                url = "https://iptv-org.github.io/iptv/index.m3u",
+                url = "https://raw.githubusercontent.com/iptv-org/iptv/gh-pages/index.m3u",
                 priority = 7,
                 isGlobalPool = true,
                 reliability = 0.84f,
@@ -257,7 +243,7 @@ class PlaylistSourceManager(
             ),
             PlaylistSourceSpec(
                 name = "Nexonic (All)",
-                url = "https://nexonic-technologies.github.io/nexonic-iptv/playlists/all.m3u",
+                url = "https://raw.githubusercontent.com/nexonic-technologies/nexonic-iptv/main/playlists/all.m3u",
                 priority = 7,
                 isGlobalPool = true,
                 reliability = 0.82f,
