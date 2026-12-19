@@ -131,8 +131,8 @@ class FinalVersionUiTests {
             // Vertical swipe on player left zone opens transient Liquid Glass volume gesture HUD
             composeRule.onNodeWithTag("player_root").performTouchInput {
                 swipe(
-                    start = androidx.compose.ui.geometry.Offset(left + width * 0.25f, centerY + 80f),
-                    end = androidx.compose.ui.geometry.Offset(left + width * 0.25f, centerY - 80f),
+                    start = androidx.compose.ui.geometry.Offset(left + width * 0.12f, centerY + 80f),
+                    end = androidx.compose.ui.geometry.Offset(left + width * 0.12f, centerY - 80f),
                     durationMillis = 120L
                 )
             }
@@ -186,20 +186,24 @@ class FinalVersionUiTests {
             composeRule.onNodeWithTag("tab_RECENT").assertIsDisplayed().performClick()
             composeRule.waitForIdle()
 
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("empty_state_card").fetchSemanticsNodes().isNotEmpty() }
             composeRule.onNodeWithTag("empty_state_card").assertIsDisplayed()
             composeRule.onNodeWithTag("empty_state_action_button").assertIsDisplayed().performClick()
             composeRule.waitForIdle()
 
             assertEquals(SmartCategoryTab.ALL, viewModel.activeCategoryTab.value)
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("empty_state_card").fetchSemanticsNodes().isEmpty() }
             assertEquals(0, composeRule.onAllNodesWithTag("empty_state_card").fetchSemanticsNodes().size)
 
             // Search query with zero matches shows actionable clear-search empty state
             viewModel.setSearchQuery("zzzz_olmayan_kanal_999")
             composeRule.waitForIdle()
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("empty_state_card").fetchSemanticsNodes().isNotEmpty() }
             composeRule.onNodeWithTag("empty_state_card").assertIsDisplayed()
             composeRule.onNodeWithTag("empty_state_action_button").assertIsDisplayed().performClick()
             composeRule.waitForIdle()
             assertEquals("", viewModel.searchQuery.value)
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("empty_state_card").fetchSemanticsNodes().isEmpty() }
             assertEquals(0, composeRule.onAllNodesWithTag("empty_state_card").fetchSemanticsNodes().size)
         } finally {
             controller.release()
@@ -248,6 +252,8 @@ class FinalVersionUiTests {
             composeRule.onNodeWithTag("custom_m3u_save_button").performClick()
             composeRule.waitForIdle()
             assertEquals(0, composeRule.onAllNodesWithTag("custom_m3u_dialog").fetchSemanticsNodes().size)
+            // DataStore writes are asynchronous; wait for the persisted value to flow back.
+            composeRule.waitUntil(5_000) { viewModel.customM3uUrl.value == "https://secure.example/tv.m3u8" }
             assertEquals("https://secure.example/tv.m3u8", viewModel.customM3uUrl.value)
 
             // Clean up custom URL for test isolation

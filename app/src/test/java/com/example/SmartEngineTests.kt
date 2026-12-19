@@ -272,7 +272,10 @@ class SmartEngineTests {
                 isUnknownHost = true
             )
         )
-        assertFalse(com.example.data.UrlSecurityValidator.isSafeStreamUrl("http://insecure-random-cdn.example/live.m3u8"))
+        // Plain-HTTP broadcaster *streams* are playable; private hosts and HTTP *playlists* are not.
+        assertTrue(com.example.data.UrlSecurityValidator.isSafeStreamUrl("http://insecure-random-cdn.example/live.m3u8"))
+        assertFalse(com.example.data.UrlSecurityValidator.isSafeStreamUrl("http://192.168.1.10/live.m3u8"))
+        assertFalse(com.example.data.UrlSecurityValidator.isSafePlaylistUrl("http://insecure-random-cdn.example/list.m3u"))
         assertEquals(
             "https://trkvz-live.ercdn.net/atv/atv.m3u8",
             com.example.data.UrlSecurityValidator.preferHttps("http://trkvz-live.ercdn.net/atv/atv.m3u8")
@@ -1163,14 +1166,16 @@ class SmartEngineTests {
         val vm = com.example.ui.MainViewModel(app)
         try {
             val worldChannels = vm.getChannelsForCategory(com.example.ui.SmartCategoryTab.DUNYA)
+            // "Yabancı Kanallar" only lists non-Turkish channels; Turkish ones stay in the Turkish tabs.
             assertTrue(worldChannels.any { it.id == "nhkworld.jp" })
-            assertTrue(worldChannels.any { it.id == "euronews.tr" })
+            assertTrue(worldChannels.any { it.id == "france24.en" })
             assertTrue(worldChannels.any { it.id == "redbulltv.sports" })
             assertTrue(worldChannels.any { it.id == "nasatv.doc" })
-            assertTrue(worldChannels.any { it.id == "trtturk.tr" })
+            assertFalse(worldChannels.any { it.id == "trtturk.tr" })
+            assertFalse(worldChannels.any { it.id == "euronews.tr" })
 
             val subCategories = worldChannels.map { vm.resolveWorldSubCategory(it) }.toSet()
-            assertTrue(subCategories.containsAll(listOf("Ulusal", "Haber", "Spor", "Belgesel")))
+            assertTrue(subCategories.containsAll(listOf("Haber", "Spor", "Belgesel")))
 
             assertEquals(
                 "Müzik",
@@ -1823,10 +1828,17 @@ class SmartEngineTests {
             vm.setActiveCategory(com.example.ui.SmartCategoryTab.SPOR)
 
             // Pump Main Looper so viewModelScope coroutines & DataStore IO complete without starving Main
-            val deadline = System.currentTimeMillis() + 5_000L
+            // Many sequential DataStore writes: give slow CI runners enough time, and also wait for
+            // the selection/tab writes that the assertions below read back from disk.
+            val settingsProbe = SettingsManager(app)
+            val deadline = System.currentTimeMillis() + 20_000L
             while (System.currentTimeMillis() < deadline) {
                 org.robolectric.shadows.ShadowLooper.idleMainLooper()
-                val allSynced = vm.uiDesignStyle.value == com.example.data.UiDesignStyle.TACTILE_INDUSTRIAL &&
+                val persistedNav = kotlinx.coroutines.runBlocking {
+                    settingsProbe.lastChannelId.first() == fourthChannel.id &&
+                        settingsProbe.lastCategoryTab.first() == com.example.ui.SmartCategoryTab.SPOR.name
+                }
+                val allSynced = persistedNav && vm.uiDesignStyle.value == com.example.data.UiDesignStyle.TACTILE_INDUSTRIAL &&
                     vm.audioVolumePercent.value == 65 &&
                     vm.audioProfile.value == "Sinema" &&
                     vm.screenBrightnessPercent.value == 80 &&
@@ -1861,7 +1873,9 @@ class SmartEngineTests {
             val resetDeadline = System.currentTimeMillis() + 3_000L
             while (System.currentTimeMillis() < resetDeadline) {
                 org.robolectric.shadows.ShadowLooper.idleMainLooper()
-                if (vm.customChannelOrder.value.isEmpty()) break
+                // Wait until both the in-memory state AND the DataStore write (IO dispatcher) finished.
+                val persistedEmpty = kotlinx.coroutines.runBlocking { settings.customChannelOrder.first().isEmpty() }
+                if (vm.customChannelOrder.value.isEmpty() && persistedEmpty) break
                 Thread.sleep(20)
             }
             kotlinx.coroutines.runBlocking {

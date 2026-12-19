@@ -1,0 +1,61 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build debug + release, run unit tests
+        run: ./gradlew --no-configuration-cache assembleDebug bundleRelease assembleRelease testDebugUnitTest --stacktrace
+      - name: Show failed tests
+        if: failure()
+        run: |
+          for f in $(grep -l "<failure" -r app/build/test-results 2>/dev/null); do
+            echo "=== $f"; grep -A25 "<failure" "$f" | head -40
+          done
+      - name: Upload APKs / AAB
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nisantv-builds
+          path: |
+            app/build/outputs/apk/**/*.apk
+            app/build/outputs/bundle/**/*.aab
+          if-no-files-found: ignore
+      - name: Publish test APK as a GitHub release (direct download link)
+        if: success() && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="test-build-${GITHUB_REF_NAME//\//-}"
+          cp app/build/outputs/apk/debug/app-debug.apk NisanTV-debug.apk
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" NisanTV-debug.apk \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Nisan TV test APK ($GITHUB_REF_NAME)" \
+            --notes "Otomatik test derlemesi (commit ${GITHUB_SHA::7}). TV kutusuna/telefona kurmak için NisanTV-debug.apk dosyasını indirin."
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: app/build/reports/
+          if-no-files-found: ignore

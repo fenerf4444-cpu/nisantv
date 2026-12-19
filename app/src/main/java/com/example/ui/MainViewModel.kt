@@ -305,7 +305,7 @@ enum class SmartCategoryTab(val label: String) {
     COCUK("Çocuk"),
     MUZIK("Müzik"),
     YEREL("Yerel"),
-    DUNYA("Dünya"),
+    DUNYA("Yabancı Kanallar"),
     RADYO("Radyo"),
     VOD("VOD"),
     EPG("Rehber")
@@ -576,6 +576,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _activeCategoryTab = MutableStateFlow(SmartCategoryTab.ALL)
     val activeCategoryTab: StateFlow<SmartCategoryTab> = _activeCategoryTab.asStateFlow()
 
+    // "Yabancı Kanallar" drill-down: country -> genre -> channels
+    private val _foreignCountry = MutableStateFlow<String?>(null)
+    val foreignCountry: StateFlow<String?> = _foreignCountry.asStateFlow()
+    private val _foreignGenre = MutableStateFlow<ForeignCatalog.Genre?>(null)
+    val foreignGenre: StateFlow<ForeignCatalog.Genre?> = _foreignGenre.asStateFlow()
+
+    fun selectForeignCountry(code: String?) {
+        _foreignCountry.value = code?.let { ForeignCatalog.normalizeCountry(it) }
+        _foreignGenre.value = null
+    }
+
+    fun selectForeignGenre(genre: ForeignCatalog.Genre?) {
+        _foreignGenre.value = genre
+        if (genre != null && !skipBackgroundStartupForTests) {
+            viewModelScope.launch(Dispatchers.Default + vmErrorHandler) {
+                val list = getChannelsForCategory(SmartCategoryTab.DUNYA)
+                if (list.isNotEmpty()) prewarmChannels(list, list.first())
+            }
+        }
+    }
+
+    /** Goes one level up in the foreign drill-down. Returns false when already at the top. */
+    fun foreignNavigateUp(): Boolean = when {
+        _foreignGenre.value != null -> { _foreignGenre.value = null; true }
+        _foreignCountry.value != null -> { _foreignCountry.value = null; true }
+        else -> false
+    }
+
     // Search Query State
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -714,9 +742,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     selectedChannelFlow = selectedChannel,
                     visibleChannelsFlow = visibleFlow
                 )
-                // Stagger heavy remote playlist/logo sync cleanly so first channel settles smoothly
-                delay(4500)
-                syncLiveSourcesInBackground()
+                // Heavy remote playlist/EPG/logo sync used to run on EVERY launch 4.5s after start,
+                // competing with the first stream for bandwidth/CPU and rewriting the whole channel
+                // table (which re-sorted every list). Now it only runs when the cached catalog is
+                // stale or too small, and only after the first channel has had time to start.
+                delay(STARTUP_SYNC_GRACE_MS)
+                if (shouldRunStartupSync()) {
+                    syncLiveSourcesInBackground()
+                }
                 schedulePeriodicHealthChecks()
             }
         }
@@ -768,6 +801,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun shouldRunStartupSync(): Boolean {
+        val lastSync = runCatching { settingsManager.lastFullSyncAt.first() }.getOrDefault(0L)
+        val intervalMs = TimeUnit.HOURS.toMillis(syncIntervalHours.value.coerceIn(6, 24).toLong())
+        return StartupSyncPolicy.shouldSync(
+            nowMs = System.currentTimeMillis(),
+            lastFullSyncAtMs = lastSync,
+            intervalMs = intervalMs,
+            cachedChannelCount = allChannels.value.size
+        )
+    }
+
     fun syncLiveSourcesInBackground() {
         if (_isSyncingSources.value) return
         if (!skipBackgroundStartupForTests && !_isNetworkOnline.value && !checkCurrentNetworkOnline()) {
@@ -788,6 +832,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     result.onSuccess { merged ->
                         if (merged.activeSourceCount > 0) {
                             hasCompletedOnlineSync = true
+                            runCatching { settingsManager.markFullSyncCompleted() }
                             _liveSourcesStatus.value = "${merged.activeSourceCount} kaynak aktif"
                         } else {
                             _liveSourcesStatus.value = "Önbellekteki kanallar gösteriliyor"
@@ -1039,7 +1084,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val hideDead: Boolean,
         val showAdult: Boolean,
         val includeVod: Boolean,
-        val intlEnabled: Boolean
+        val intlEnabled: Boolean,
+        val foreignCountry: String?,
+        val foreignGenre: ForeignCatalog.Genre?
     )
 
     private val categoryCache = ConcurrentHashMap<CategoryCacheKey, List<Channel>>(24)
@@ -1051,7 +1098,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return sorted.sortedBy { rankById[it.id] ?: Int.MAX_VALUE }
     }
 
-    fun getChannelsForCategory(tab: SmartCategoryTab): List<Channel> {
+    fun getChannelsForCategory(tab: SmartCategoryTab): List<Channel> =
+        computeChannelsForCategory(tab, _foreignCountry.value, _foreignGenre.value)
+
+    /** Every foreign channel (no country/genre filter) — used for the country & genre pickers. */
+    fun getForeignOverviewChannels(): List<Channel> =
+        computeChannelsForCategory(SmartCategoryTab.DUNYA, null, null)
+
+    private fun computeChannelsForCategory(
+        tab: SmartCategoryTab,
+        foreignCountry: String?,
+        foreignGenre: ForeignCatalog.Genre?
+    ): List<Channel> {
         val hideDead = isHideDeadFeedsEnabled.value
         val showAdult = isParentalUnlocked.value || pinHash.value == null
         val includeVod = isVodEnabled.value
@@ -1072,12 +1130,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             hideDead = hideDead,
             showAdult = showAdult,
             includeVod = includeVod,
-            intlEnabled = intlEnabled
+            intlEnabled = intlEnabled,
+            foreignCountry = if (tab == SmartCategoryTab.DUNYA) foreignCountry else null,
+            foreignGenre = if (tab == SmartCategoryTab.DUNYA) foreignGenre else null
         )
         categoryCache[cacheKey]?.let { return it }
 
         val raw = when (tab) {
-            SmartCategoryTab.ALL -> channels.filter { it.contentType != "VOD" && (intlEnabled || it.country == "TR" || it.groupName == "Dünya") }
+            // Turkish-first: the live list only shows Turkish channels; foreign ones live in "Yabancı Kanallar".
+            SmartCategoryTab.ALL -> channels.filter { it.contentType != "VOD" && !ForeignCatalog.isForeign(it) }
             SmartCategoryTab.FAVORITES -> favs
             SmartCategoryTab.RECENT -> recents
             SmartCategoryTab.GENEL -> channels.filter { it.groupName == "Genel" && it.contentType == "LIVE" }
@@ -1089,28 +1150,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             SmartCategoryTab.COCUK -> channels.filter { it.groupName == "Çocuk" }
             SmartCategoryTab.MUZIK -> channels.filter { it.groupName == "Müzik" }
             SmartCategoryTab.YEREL -> channels.filter { it.groupName == "Yerel" }
-            SmartCategoryTab.DUNYA -> channels.filter { ch ->
-                ch.groupName != "Yetişkin" && (
-                    ch.groupName == "Dünya" ||
-                        !ch.country.equals("TR", ignoreCase = true) ||
-                        ch.id in WORLD_BRIDGE_CHANNEL_IDS ||
-                        (intlEnabled && !ch.language.equals("TR", ignoreCase = true))
-                    )
-            }
+            SmartCategoryTab.DUNYA -> ForeignCatalog.filter(channels, foreignCountry, foreignGenre)
             SmartCategoryTab.RADYO -> channels.filter { it.groupName == "Radyo" || it.contentType == "RADIO" }
             SmartCategoryTab.VOD -> channels.filter { it.contentType == "VOD" }
             SmartCategoryTab.EPG -> channels.filter { it.contentType == "LIVE" }
         }
-        val filtered = raw
+        val curatedCategories = curatedCategoriesFor(tab)
+        // A curated channel always shows up in its category, even if the source labelled its group differently.
+        val rawWithCurated = if (curatedCategories.size == 1) {
+            val cat = curatedCategories.first()
+            val extra = channels.filter { it.contentType != "VOD" && !ForeignCatalog.isForeign(it) && CuratedChannelOrder.matches(it, cat) }
+            if (extra.isEmpty()) raw else raw + extra
+        } else {
+            raw
+        }
+        val turkishOnlyTab = tab != SmartCategoryTab.FAVORITES && tab != SmartCategoryTab.RECENT &&
+            tab != SmartCategoryTab.DUNYA && tab != SmartCategoryTab.VOD
+        val filtered = rawWithCurated
+            .let { list -> if (turkishOnlyTab) list.filter { !ForeignCatalog.isForeign(it) } else list }
             .distinctBy { it.id }
             .filter { ch ->
                 (!hideDead || !ChannelStreamStatus.isDeadForFilter(ch.streamStatus)) && (showAdult || ch.groupName != "Yetişkin")
             }
         val smartSorted = ChannelSmartSorter.sort(filtered, healthMap)
-        val sorted = applyCustomChannelOrder(smartSorted, customOrder)
+        val curatedSorted = CuratedChannelOrder.apply(smartSorted, curatedCategories)
+        val sorted = applyCustomChannelOrder(curatedSorted, customOrder)
         if (categoryCache.size > 32) categoryCache.clear()
         categoryCache[cacheKey] = sorted
         return sorted
+    }
+
+    private fun curatedCategoriesFor(tab: SmartCategoryTab): List<CuratedChannelOrder.Category> = when (tab) {
+        SmartCategoryTab.GENEL -> listOf(CuratedChannelOrder.Category.ULUSAL)
+        SmartCategoryTab.HABER -> listOf(CuratedChannelOrder.Category.HABER)
+        SmartCategoryTab.SPOR -> listOf(CuratedChannelOrder.Category.SPOR)
+        SmartCategoryTab.COCUK -> listOf(CuratedChannelOrder.Category.COCUK)
+        SmartCategoryTab.MUZIK -> listOf(CuratedChannelOrder.Category.MUZIK)
+        SmartCategoryTab.ALL, SmartCategoryTab.EPG -> CuratedChannelOrder.Category.entries.toList()
+        else -> emptyList()
     }
 
     fun moveChannelInCategory(
@@ -1755,5 +1832,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {
             }
         }
+    }
+}
+
+private const val STARTUP_SYNC_GRACE_MS = 7_000L
+
+/** Decides whether the heavy catalog sync should run at app start. Pure & unit-testable. */
+object StartupSyncPolicy {
+    const val MIN_HEALTHY_CATALOG = 60
+
+    fun shouldSync(nowMs: Long, lastFullSyncAtMs: Long, intervalMs: Long, cachedChannelCount: Int): Boolean {
+        if (cachedChannelCount < MIN_HEALTHY_CATALOG) return true
+        if (lastFullSyncAtMs <= 0L || lastFullSyncAtMs > nowMs) return true
+        return nowMs - lastFullSyncAtMs >= intervalMs
     }
 }

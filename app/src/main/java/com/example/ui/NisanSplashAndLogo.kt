@@ -256,10 +256,12 @@ fun NisanSplashOverlay(
             titleOffsetY.animateTo(0f, tween(durationMillis = 300, easing = FastOutSlowInEasing))
         }
         launch {
-            progressAnim.animateTo(1f, tween(durationMillis = 740, easing = FastOutSlowInEasing))
+            progressAnim.animateTo(1f, tween(durationMillis = 420, easing = FastOutSlowInEasing))
         }
 
-        delay(760L)
+        // Short, non-blocking intro: the catalog is served from the Room cache, so we never
+        // need to hold the user on the splash for long.
+        delay(420L)
         var extraWaitMs = 0L
         while (!isCatalogReady && extraWaitMs < 240L) {
             delay(40L)

@@ -553,7 +553,8 @@ object EnrichedChannelsData {
             channelNumber = 208,
             isWorking = false,
             quality = "1080p FHD",
-            language = "EN"
+            language = "EN",
+            country = "AT"
         ),
 
         // ==================== SİNEMA & DİZİ ====================
@@ -655,7 +656,8 @@ object EnrichedChannelsData {
             channelNumber = 402,
             isWorking = false,
             quality = "1080p FHD",
-            language = "EN"
+            language = "EN",
+            country = "US"
         ),
         Channel(
             id = "ciftcitv.tr",
@@ -892,7 +894,8 @@ object EnrichedChannelsData {
             channelNumber = 703,
             isWorking = false,
             quality = "1080p FHD",
-            language = "EN"
+            language = "EN",
+            country = "FR"
         ),
         Channel(
             id = "dw.en",
@@ -904,7 +907,8 @@ object EnrichedChannelsData {
             channelNumber = 704,
             isWorking = false,
             quality = "1080p FHD",
-            language = "EN"
+            language = "EN",
+            country = "DE"
         ),
         Channel(
             id = "aljazeera.en",
@@ -916,7 +920,8 @@ object EnrichedChannelsData {
             channelNumber = 705,
             isWorking = false,
             quality = "1080p FHD",
-            language = "EN"
+            language = "EN",
+            country = "QA"
         ),
         Channel(
             id = "nhkworld.jp",

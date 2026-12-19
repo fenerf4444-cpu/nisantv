@@ -1620,7 +1620,7 @@ class SharedPlayerController(
         isPreFlightPending = true
         isBuffering = true
         playbackError = null
-        playbackStatusLabel = "Resmî Yayına Bağlanıyor..."
+        playbackStatusLabel = "Yedek kaynak aranıyor..."
 
         try {
             preFlightExecutor.execute {
@@ -1638,7 +1638,7 @@ class SharedPlayerController(
                         streamUrls = streamUrls + freshUrls
                         currentSourceIndex = firstNewIndex
                         isPreFlightPending = false
-                        playbackStatusLabel = "Resmî Akış Bulundu"
+                        playbackStatusLabel = "Yedek kaynak bulundu"
                         resetForCleanChannelSwitch()
                         prepareCurrentSource(autoPlay = autoPlay)
                     } else {

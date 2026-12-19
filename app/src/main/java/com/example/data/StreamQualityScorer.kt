@@ -26,7 +26,7 @@ object StreamQualityScorer {
     ): Float {
         if (health == null) {
             val httpsBoost = if (url.startsWith("https://", ignoreCase = true)) 2f else -2f
-            return (NEUTRAL_STARTING_SCORE + httpsBoost).coerceIn(0f, 100f)
+            return (NEUTRAL_STARTING_SCORE + httpsBoost + StreamUrlHints.priorBoost(url)).coerceIn(0f, 100f)
         }
 
         val totalAttempts = health.successCount + health.failureCount

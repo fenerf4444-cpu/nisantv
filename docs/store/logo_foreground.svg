@@ -1,0 +1,19 @@
+<g id="fg">
+  <!-- outer brush swirls (texture) -->
+  <path d="M30 46 C 34 30, 52 22, 66 26" fill="none" stroke="#4F86F0" stroke-width="2" stroke-linecap="round" opacity="0.85"/><path d="M84 50 C 86 58, 82 64, 76 66" fill="none" stroke="#4F86F0" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+  <path d="M78 62 C 74 78, 56 86, 42 82" fill="none" stroke="#4F86F0" stroke-width="2" stroke-linecap="round" opacity="0.85"/><path d="M24 58 C 22 50, 26 44, 32 42" fill="none" stroke="#4F86F0" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+  <!-- main golden swirls forming the N -->
+  <path d="M37 40 C 49 28, 72 29, 75 46 C 77 57, 72 62, 66 62" fill="none" stroke="url(#gold)" stroke-width="5.6" stroke-linecap="round"/>
+  <path d="M71 68 C 59 80, 36 79, 33 62 C 31 51, 36 46, 42 46" fill="none" stroke="url(#gold)" stroke-width="5.6" stroke-linecap="round"/>
+  <!-- highlight strokes -->
+  <path d="M42 37 C 52 30, 68 31, 71 42" fill="none" stroke="#FFF1B8" stroke-width="1.6" stroke-linecap="round" opacity="0.85"/>
+  <path d="M66 71 C 56 77, 40 77, 37 66" fill="none" stroke="#FFF1B8" stroke-width="1.6" stroke-linecap="round" opacity="0.85"/>
+  <!-- play triangle -->
+  <path d="M49 45.5 L63.5 54 L49 62.5 Z" fill="url(#gold)" stroke="url(#gold)" stroke-width="3.2" stroke-linejoin="round"/>
+  <path d="M50.8 49 L58 54" stroke="#FFF6D0" stroke-width="1.2" stroke-linecap="round" opacity="0.9"/>
+  <!-- stars -->
+  <circle cx="36" cy="30" r="1.6" fill="#FFE27A"/>
+  <circle cx="80" cy="33" r="2.1" fill="#FFE27A"/>
+  <circle cx="83" cy="76" r="1.4" fill="#FFE27A"/>
+  <circle cx="26" cy="78" r="1.2" fill="#FFE27A"/>
+</g>
