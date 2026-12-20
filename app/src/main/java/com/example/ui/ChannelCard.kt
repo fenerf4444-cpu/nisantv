@@ -45,10 +45,15 @@ import com.example.data.StreamQualityScorer
 import com.example.ui.theme.LocalNeumorphicPalette
 import com.example.ui.theme.MonoFontFamily
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.material.icons.rounded.DragIndicator
+import com.example.ui.theme.SignalGold
+
 /**
  * Spatial Liquid Glass compact channel tile.
  * Balanced symmetrical proportions with crisp optical glass rim, ambient active glow,
- * unobstructed Fit/Contain logo housing, and bottom liquid progress filament.
+ * unobstructed Fit/Contain logo housing, clear 1-line channel name, and bottom liquid progress filament.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -79,22 +84,29 @@ fun ChannelCard(
         streamHealth.successCount > 0 &&
         !StreamQualityScorer.isKnownInactive(streamHealth)
 
+    val qTag = when {
+        channel.quality.contains("4K", ignoreCase = true) -> "4K"
+        channel.quality.contains("1080", ignoreCase = true) || channel.quality.contains("FHD", ignoreCase = true) -> "FHD"
+        channel.quality.contains("720", ignoreCase = true) || channel.quality.contains("HD", ignoreCase = true) -> "HD"
+        else -> "SD"
+    }
+
     Column(
         modifier = modifier
             .testTag("channel_card_${channel.id}")
             .semantics { contentDescription = channel.name }
             .fillMaxWidth()
-            .height(74.dp)
+            .height(94.dp)
             .tactilePressScale(interactionSource, pressedScale = 0.95f)
             .tvFocusGlow(
                 isFocused = isCursorFocused,
-                cornerRadius = 12.dp,
-                focusedScale = 1.04f,
-                borderWidth = 1.8.dp
+                cornerRadius = 13.dp,
+                focusedScale = 1.045f,
+                borderWidth = 2.dp
             )
             .liquidGlassSurface(
-                cornerRadius = 12.dp,
-                elevation = if (isSelected || isCursorFocused) 4.dp else 2.dp,
+                cornerRadius = 13.dp,
+                elevation = if (isSelected || isCursorFocused) 5.dp else 2.dp,
                 surfaceColor = tileSurface,
                 isPressed = isSelected && !isCursorFocused,
                 accentTint = when {
@@ -102,9 +114,9 @@ fun ChannelCard(
                     isSelected -> palette.accentPrimary
                     else -> null
                 },
-                borderWidth = if (isSelected) 1.1.dp else 0.75.dp
+                borderWidth = if (isSelected) 1.2.dp else 0.75.dp
             )
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(13.dp))
             .onFocusChanged { hasFocus = it.isFocused }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown) {
@@ -129,10 +141,10 @@ fun ChannelCard(
                 onClick = onSelect,
                 onLongClick = onLongPressMenu
             )
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 7.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Symmetrical top micro-bar: status + number left, frosted favorite orb right
+        // Clean symmetrical top strip: status dot + number + quality badge | favorite orb
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -152,16 +164,32 @@ fun ChannelCard(
                 }
                 Text(
                     text = "$displayNumber",
-                    fontSize = 10.sp,
+                    fontSize = 9.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     fontFamily = MonoFontFamily,
-                    color = if (isSelected) palette.accentPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isSelected || isCursorFocused) palette.accentPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            if (qTag == "4K") SignalGold.copy(alpha = 0.2f)
+                            else palette.badgeBg
+                        )
+                        .padding(horizontal = 3.5.dp, vertical = 0.5.dp)
+                ) {
+                    Text(
+                        text = qTag,
+                        fontSize = 7.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (qTag == "4K") SignalGold else palette.badgeText
+                    )
+                }
             }
 
             Box(
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(22.dp)
                     .focusProperties { canFocus = false }
                     .clip(CircleShape)
                     .background(
@@ -177,21 +205,44 @@ fun ChannelCard(
                     tint = if (channel.isFavorite) {
                         palette.accentDanger
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f)
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                     },
                     modifier = Modifier.size(10.5.dp)
                 )
             }
         }
 
-        // Completely unobstructed Fit/Contain official channel logo
-        ChannelLogoBadge(
-            channel = channel,
-            cornerRadius = 7.dp,
+        // Uniform recessed inner logo well so transparent/white broadcaster logos pop crisply
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(vertical = 2.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (palette.isDark) Color(0xFF0A1424).copy(alpha = 0.7f) else Color.White.copy(alpha = 0.65f)),
+            contentAlignment = Alignment.Center
+        ) {
+            ChannelLogoBadge(
+                channel = channel,
+                cornerRadius = 7.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
+            )
+        }
+
+        // Crisp 1-line channel name so cards are always immediately readable
+        Text(
+            text = channel.name,
+            fontSize = 10.sp,
+            fontWeight = if (isSelected || isCursorFocused) FontWeight.ExtraBold else FontWeight.Bold,
+            color = if (isCursorFocused) palette.focusRingPrimary else if (isSelected) palette.accentPrimary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 1.dp, bottom = 2.dp)
         )
 
         // Slim Spatial Liquid progress filament at bottom edge
@@ -200,7 +251,7 @@ fun ChannelCard(
         } else if (isSelected) {
             1f
         } else {
-            0.20f
+            0.18f
         }
         Box(
             modifier = Modifier
@@ -232,6 +283,9 @@ fun ChannelRowItem(
     channel: Channel,
     currentProgram: EpgProgram?,
     isSelected: Boolean = false,
+    isDragging: Boolean = false,
+    dragOffsetY: Float = 0f,
+    enableCombinedLongClick: Boolean = true,
     streamHealth: StreamHealthEntity? = null,
     displayNumber: Int = channel.channelNumber,
     onSelect: () -> Unit,
@@ -246,6 +300,7 @@ fun ChannelRowItem(
     val isCursorFocused = isFocusedByInteraction || hasFocus
 
     val rowSurface = when {
+        isDragging -> Color(0xFF142B4D)
         isCursorFocused -> palette.raised
         isSelected -> palette.accentPrimary.copy(alpha = if (palette.isDark) 0.20f else 0.14f)
         else -> palette.surface
@@ -256,28 +311,35 @@ fun ChannelRowItem(
 
     Row(
         modifier = modifier
+            .zIndex(if (isDragging) 1f else 0f)
+            .graphicsLayer {
+                translationY = if (isDragging) dragOffsetY else 0f
+                scaleX = if (isDragging) 1.02f else 1f
+                scaleY = if (isDragging) 1.02f else 1f
+            }
             .testTag("channel_row_${channel.id}")
             .semantics { contentDescription = channel.name }
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .tactilePressScale(interactionSource, pressedScale = 0.985f)
             .tvFocusGlow(
-                isFocused = isCursorFocused,
+                isFocused = isCursorFocused || isDragging,
                 cornerRadius = 12.dp,
                 focusedScale = 1.012f,
-                borderWidth = 1.8.dp
+                borderWidth = if (isDragging) 2.2.dp else 1.8.dp
             )
             .liquidGlassSurface(
                 cornerRadius = 12.dp,
-                elevation = if (isSelected || isCursorFocused) 4.dp else 2.dp,
+                elevation = if (isDragging) 10.dp else if (isSelected || isCursorFocused) 4.dp else 2.dp,
                 surfaceColor = rowSurface,
-                isPressed = isSelected && !isCursorFocused,
+                isPressed = isSelected && !isCursorFocused && !isDragging,
                 accentTint = when {
+                    isDragging -> SignalGold
                     isCursorFocused -> palette.focusRingPrimary
                     isSelected -> palette.accentPrimary
                     else -> null
                 },
-                borderWidth = if (isSelected) 1.05.dp else 0.75.dp
+                borderWidth = if (isDragging) 1.6.dp else if (isSelected) 1.05.dp else 0.75.dp
             )
             .clip(RoundedCornerShape(12.dp))
             .onFocusChanged { hasFocus = it.isFocused }
@@ -302,18 +364,27 @@ fun ChannelRowItem(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 onClick = onSelect,
-                onLongClick = onLongPressMenu
+                onLongClick = if (enableCombinedLongClick) onLongPressMenu else null
             )
             .padding(horizontal = 9.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Icon(
+            imageVector = Icons.Rounded.DragIndicator,
+            contentDescription = "Sürükle ve sırala",
+            tint = if (isDragging) SignalGold else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.36f),
+            modifier = Modifier
+                .size(15.dp)
+                .padding(end = 2.dp)
+        )
+
         Text(
             text = "$displayNumber",
             fontSize = 11.5.sp,
             fontWeight = FontWeight.ExtraBold,
             fontFamily = MonoFontFamily,
             textAlign = TextAlign.End,
-            color = if (isSelected) palette.accentPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (isDragging) SignalGold else if (isSelected) palette.accentPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.widthIn(min = 24.dp)
         )
 
@@ -346,7 +417,7 @@ fun ChannelRowItem(
                     text = channel.name,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = if (isSelected || isCursorFocused) palette.accentPrimary else MaterialTheme.colorScheme.onSurface,
+                    color = if (isDragging) SignalGold else if (isSelected || isCursorFocused) palette.accentPrimary else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)

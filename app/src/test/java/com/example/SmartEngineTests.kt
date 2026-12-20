@@ -231,6 +231,41 @@ class SmartEngineTests {
             FailoverErrorClass.PERMANENT_SOURCE,
             policy.classifyPlaybackErrorCode(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, httpStatus = 403)
         )
+        assertEquals(
+            FailoverErrorClass.PERMANENT_SOURCE,
+            policy.classifyPlaybackErrorCode(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, httpStatus = 401)
+        )
+        assertEquals(
+            FailoverErrorClass.PERMANENT_SOURCE,
+            policy.classifyPlaybackErrorCode(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, httpStatus = 407)
+        )
+        assertTrue(
+            StreamQualityScorer.isKnownInactive(
+                StreamHealthEntity(
+                    url = urls[0],
+                    channelId = "ch",
+                    sourceName = "s",
+                    lastHttpStatus = 401,
+                    lastCheckedAt = 2000L,
+                    lastSuccessAt = 1000L
+                ),
+                nowMs = 2500L
+            )
+        )
+        assertTrue(
+            StreamQualityScorer.isKnownInactive(
+                StreamHealthEntity(
+                    url = urls[1],
+                    channelId = "ch",
+                    sourceName = "s",
+                    consecutiveFailures = 1,
+                    lastCheckedAt = 2000L,
+                    lastSuccessAt = 1000L,
+                    lastErrorReason = "Connection reset"
+                ),
+                nowMs = 2500L
+            )
+        )
 
         // Two transient retries on u1, then switches to u2 (or skips open circuit u2 -> u3)
         val r1 = policy.decideNextAction(FailoverErrorClass.TRANSIENT_NETWORK, 0, urls)
@@ -255,6 +290,23 @@ class SmartEngineTests {
         policy.resetForNewChannel()
         val decRecover = policy.decideNextAction(FailoverErrorClass.DECODER_RECOVERABLE, 0, urls)
         assertTrue(decRecover is FailoverDecision.RecoverDecoder)
+
+        policy.resetForNewChannel()
+        assertEquals(
+            FailoverErrorClass.DECODER_RECOVERABLE,
+            policy.classifyPlaybackErrorCode(SmartFailoverPolicy.ERROR_CODE_DECODING_RESOURCES_RECLAIMED)
+        )
+        assertEquals(
+            FailoverErrorClass.DECODER_RECOVERABLE,
+            policy.classifyPlaybackErrorCode(PlaybackException.ERROR_CODE_UNSPECIFIED, isResourceReclaimed = true)
+        )
+        val reclaimRecover = policy.decideNextAction(
+            FailoverErrorClass.DECODER_RECOVERABLE,
+            0,
+            urls,
+            isResourceReclaimed = true
+        )
+        assertEquals(FailoverDecision.RecoverDecoder(delayMs = 350L), reclaimRecover)
 
         val stallSwitch = policy.markStallAndAdvance(0, urls)
         assertTrue(stallSwitch is FailoverDecision.SwitchToSource)

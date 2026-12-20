@@ -318,10 +318,14 @@ class SharedPlayerController(
             val uhe = findCause<UnknownHostException>(exc)
             val httpCause = findCause<HttpDataSource.InvalidResponseCodeException>(exc)
             val httpCode = httpCause?.responseCode ?: 0
+            val socketCause = findCause<java.net.SocketException>(exc)
+            val isConnReset = socketCause?.message?.contains("reset", ignoreCase = true) == true ||
+                socketCause?.message?.contains("abort", ignoreCase = true) == true ||
+                findCause<java.io.EOFException>(exc) != null
             val isNetworkDrop = uhe != null || !isNetworkAvailable()
-            val isFatalHttp = httpCode in listOf(403, 404, 410, 429, 451, 500, 502, 503, 504)
+            val isFatalHttp = httpCode in listOf(400, 401, 403, 404, 407, 410, 429, 451, 500, 502, 503, 504)
 
-            if ((isNetworkDrop || isFatalHttp) && loadErrorInfo.errorCount == 1) {
+            if ((isNetworkDrop || isFatalHttp || isConnReset) && loadErrorInfo.errorCount == 1) {
                 val tokenAtError = channelSessionToken
                 val seqAtError = sourcePrepareSeq
                 if (lastInterceptedPrepareSeq != seqAtError) {
@@ -344,13 +348,25 @@ class SharedPlayerController(
                                 exhaustTitle = "Bağlantı Hatası",
                                 exhaustReason = "Sunucu adresi çözümlenemedi ($host)."
                             )
+                        } else if (isConnReset) {
+                            emitTelemetry(succeeded = false, errorReason = "Bağlantı sıfırlandı (Connection reset)", errorCategory = "NETWORK")
+                            advanceAfterPreFlightFailure(
+                                autoPlay = exoPlayer.playWhenReady,
+                                statusLabel = "Bağlantı Sıfırlandı",
+                                exhaustTitle = "Bağlantı Hatası",
+                                exhaustReason = "Yayın sunucusu bağlantıyı sıfırladı."
+                            )
                         } else {
                             emitTelemetry(succeeded = false, httpStatus = httpCode, errorReason = "HTTP $httpCode", errorCategory = "HTTP")
                             advanceAfterPreFlightFailure(
                                 autoPlay = exoPlayer.playWhenReady,
                                 statusLabel = "HTTP $httpCode",
                                 exhaustTitle = "Yayın Hatası ($httpCode)",
-                                exhaustReason = "Yayın sunucusu yanıt vermiyor (HTTP $httpCode)."
+                                exhaustReason = if (httpCode == 401 || httpCode == 403) {
+                                    "Bu yayın kaynağı yetki veya bölge kısıtlaması döndürdü (HTTP $httpCode)."
+                                } else {
+                                    "Yayın sunucusu yanıt vermiyor (HTTP $httpCode)."
+                                }
                             )
                         }
                     }
@@ -468,7 +484,6 @@ class SharedPlayerController(
     private var networkCallbackRegistered = false
     private var pausedDueToOffline = false
     private var attachedPlayerView: PlayerView? = null
-    private var boundVideoOutput: android.view.View? = null
     private var lastAppliedMaxW: Int = -1
     private var lastAppliedMaxH: Int = -1
     private var lastAppliedMaxBitrate: Int = -1
@@ -700,14 +715,16 @@ class SharedPlayerController(
                     (isUnknownHost && (streamUrls.size <= 1 || consecutiveUnknownHostCount >= 2))
                 )
 
+            val isResourceReclaimed = isMediaCodecResourceReclaimed(error)
             val category = when {
                 offlineNow || isUnknownHost -> "NETWORK"
                 httpStatus > 0 -> "HTTP"
-                error.errorCode in listOf(
+                isResourceReclaimed || error.errorCode in listOf(
                     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
                     PlaybackException.ERROR_CODE_DECODING_FAILED,
                     PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
-                    PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED
+                    PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED,
+                    SmartFailoverPolicy.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
                 ) -> "DECODER"
                 else -> "PARSER"
             }
@@ -719,6 +736,7 @@ class SharedPlayerController(
                     offlineNow -> "Ağ bağlantısı yok"
                     isCleartextError -> "Şifresiz HTTP engellendi"
                     isUnknownHost -> "Sunucu bulunamadı (DNS)"
+                    isResourceReclaimed -> "Video çözücü yeniden başlatılıyor"
                     httpStatus > 0 -> "Err ${error.errorCode} (HTTP $httpStatus)"
                     else -> "Err ${error.errorCode}"
                 },
@@ -737,13 +755,15 @@ class SharedPlayerController(
                 errorCode = error.errorCode,
                 httpStatus = httpStatus,
                 isUnknownHost = isUnknownHost,
-                isCleartextError = isCleartextError
+                isCleartextError = isCleartextError,
+                isResourceReclaimed = isResourceReclaimed
             )
             val decision = failoverPolicy.decideNextAction(
                 errorClass = errClass,
                 currentIndex = currentSourceIndex,
                 streamUrls = streamUrls,
-                healthByUrl = healthMap
+                healthByUrl = healthMap,
+                isResourceReclaimed = isResourceReclaimed
             )
 
             val activeToken = channelSessionToken
@@ -751,11 +771,22 @@ class SharedPlayerController(
                 is FailoverDecision.RecoverDecoder -> {
                     isBuffering = true
                     playbackError = null
-                    playbackStatusLabel = "Çözücü Kurtarılıyor..."
+                    playbackStatusLabel = if (isResourceReclaimed) {
+                        "Çözücü Yeniden Başlatılıyor..."
+                    } else {
+                        "Çözücü Kurtarılıyor..."
+                    }
+                    // Proactively release the reclaimed codec instance right away and lower decode pressure
+                    resetForCleanChannelSwitch(stopPlayback = true)
+                    if (isResourceReclaimed) {
+                        val targetH = if (lastAppliedMaxH <= 720) 480 else 720
+                        val targetW = if (targetH <= 480) 854 else 1280
+                        val targetBitrate = if (targetH <= 480) 1_100_000 else 2_500_000
+                        applyTrackQualityCap(maxW = targetW, maxH = targetH, maxBitrate = targetBitrate, stage = 0)
+                    }
                     schedulePendingAction(decision.delayMs) {
                         if (activeToken != channelSessionToken) return@schedulePendingAction
                         val shouldPlay = exoPlayer.playWhenReady
-                        resetForCleanChannelSwitch()
                         prepareCurrentSource(autoPlay = shouldPlay)
                     }
                 }
@@ -841,22 +872,21 @@ class SharedPlayerController(
             ensureSurfaceBound(view)
             return
         }
-        // Unbind previous viewport cleanly before attaching new viewport
-        if (previous != null) {
+        // Unbind previous viewport cleanly first; PlayerView.player = null releases its EGL surface internally
+        if (previous != null && previous.player === exoPlayer) {
             previous.player = null
-            boundVideoOutput = null
-            exoPlayer.clearVideoSurface()
         }
         attachedPlayerView = view
-        view.player = exoPlayer
-        ensureSurfaceBound(view)
+        if (view.player !== exoPlayer) {
+            view.player = exoPlayer
+        }
     }
 
     fun detachPlayerView(view: PlayerView) {
         if (attachedPlayerView === view) {
-            view.player = null
-            boundVideoOutput = null
-            exoPlayer.clearVideoSurface()
+            if (view.player === exoPlayer) {
+                view.player = null
+            }
             attachedPlayerView = null
         } else if (view.player === exoPlayer) {
             view.player = null
@@ -866,23 +896,10 @@ class SharedPlayerController(
     internal fun ensureSurfaceBound(targetView: PlayerView? = attachedPlayerView) {
         val view = targetView ?: return
         try {
+            // Let PlayerView remain the single owner of TextureView/SurfaceView EGL surface attachment
+            // to prevent duplicate setVideoTextureView() calls and EGL_BAD_ATTRIBUTE context churn.
             if (view.player !== exoPlayer) {
                 view.player = exoPlayer
-                boundVideoOutput = null
-            }
-            val surfaceView = view.videoSurfaceView ?: return
-            if (surfaceView === boundVideoOutput) {
-                return
-            }
-            when (surfaceView) {
-                is TextureView -> {
-                    exoPlayer.setVideoTextureView(surfaceView)
-                    boundVideoOutput = surfaceView
-                }
-                is SurfaceView -> {
-                    exoPlayer.setVideoSurfaceView(surfaceView)
-                    boundVideoOutput = surfaceView
-                }
             }
         } catch (_: Exception) {
         }
@@ -979,7 +996,7 @@ class SharedPlayerController(
             channelSessionToken++
             cancelActivePreFlightCalls()
             cancelTimers()
-            resetForCleanChannelSwitch(stopPlayback = false)
+            resetForCleanChannelSwitch(stopPlayback = true)
             failoverPolicy.resetForNewChannel()
             consecutiveUnknownHostCount = 0
             hasAttemptedOfficialWebExtract = false
@@ -1169,13 +1186,17 @@ class SharedPlayerController(
     private fun preWarmBackupSourcesInBackground(token: Long, activeIdx: Int, urls: List<String>) {
         val now = System.currentTimeMillis()
         val maxHeight = if (currentDataSaverEnabled) 720 else 1080
-        urls.forEachIndexed { idx, raw ->
-            if (idx == activeIdx) return@forEachIndexed
+        var queued = 0
+        for (idx in urls.indices) {
+            if (idx == activeIdx) continue
+            if (queued >= 2) break
+            val raw = urls[idx]
             val normalized = UrlSecurityValidator.preferHttps(raw)
-            if (!UrlSecurityValidator.isSafeStreamUrl(normalized)) return@forEachIndexed
-            if (isUrlRecentlyVerified(normalized, now)) return@forEachIndexed
+            if (!UrlSecurityValidator.isSafeStreamUrl(normalized)) continue
+            if (isUrlRecentlyVerified(normalized, now)) continue
             val health = healthMap[raw] ?: healthMap[normalized]
-            if (com.example.data.StreamQualityScorer.isKnownInactive(health, now)) return@forEachIndexed
+            if (com.example.data.StreamQualityScorer.isKnownInactive(health, now)) continue
+            queued++
             try {
                 preFlightExecutor.execute {
                     if (isReleased || token != channelSessionToken) return@execute
@@ -1726,6 +1747,26 @@ class SharedPlayerController(
         return host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2"
     }
 
+    private fun isMediaCodecResourceReclaimed(error: PlaybackException): Boolean {
+        if (error.errorCode == SmartFailoverPolicy.ERROR_CODE_DECODING_RESOURCES_RECLAIMED) return true
+        var cur: Throwable? = error
+        var depth = 0
+        while (cur != null && depth < 12) {
+            val msg = cur.message?.lowercase(java.util.Locale.ROOT).orEmpty()
+            if (msg.contains("resource manager") ||
+                msg.contains("released by resource") ||
+                msg.contains("resources_reclaimed") ||
+                msg.contains("error_reclaimed") ||
+                msg.contains("codec reclaimed")
+            ) {
+                return true
+            }
+            cur = cur.cause
+            depth++
+        }
+        return false
+    }
+
     private inline fun <reified T : Throwable> findCause(root: Throwable?): T? {
         var cur = root
         var depth = 0
@@ -1793,8 +1834,11 @@ class SharedPlayerController(
                                 if (lastObservedRenderedFrames >= 0 && renderedFrames == lastObservedRenderedFrames) {
                                     videoFreezeTickCount++
                                     if (videoFreezeTickCount == 4) {
-                                        boundVideoOutput = null
-                                        ensureSurfaceBound()
+                                        val view = attachedPlayerView
+                                        if (view != null && view.player === exoPlayer) {
+                                            view.player = null
+                                            view.player = exoPlayer
+                                        }
                                     } else if (videoFreezeTickCount >= 8) {
                                         triggerStallOrEndFailover("Video karesi dondu")
                                         return

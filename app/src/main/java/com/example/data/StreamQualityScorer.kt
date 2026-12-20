@@ -144,7 +144,7 @@ object StreamQualityScorer {
         ) {
             return true
         }
-        val failedHttpStatus = health.lastHttpStatus in listOf(403, 404, 410, 429, 451, 500, 502, 503, 504)
+        val failedHttpStatus = health.lastHttpStatus in listOf(400, 401, 403, 404, 407, 410, 429, 451, 500, 502, 503, 504)
         if (failedHttpStatus && health.lastSuccessAt < health.lastCheckedAt) return true
         if (health.consecutiveFailures >= 1 && health.lastSuccessAt == 0L) return true
         if (health.consecutiveFailures >= 1 && health.lastCheckedAt > health.lastSuccessAt) {
@@ -153,7 +153,9 @@ object StreamQualityScorer {
                 err.contains("timed out", ignoreCase = true) ||
                 err.contains("zaman aşımı", ignoreCase = true) ||
                 err.contains("dns", ignoreCase = true) ||
-                err.contains("sunucu bulunamadı", ignoreCase = true)
+                err.contains("sunucu bulunamadı", ignoreCase = true) ||
+                err.contains("connection reset", ignoreCase = true) ||
+                err.contains("sıfırlandı", ignoreCase = true)
             ) {
                 return true
             }

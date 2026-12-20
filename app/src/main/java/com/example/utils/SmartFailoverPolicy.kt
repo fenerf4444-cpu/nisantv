@@ -46,13 +46,20 @@ class SmartFailoverPolicy(
         errorCode: Int,
         httpStatus: Int = 0,
         isUnknownHost: Boolean = false,
-        isCleartextError: Boolean = false
+        isCleartextError: Boolean = false,
+        isResourceReclaimed: Boolean = false
     ): FailoverErrorClass {
         if (isUnknownHost || isCleartextError) {
             return FailoverErrorClass.PERMANENT_SOURCE
         }
-        if (httpStatus == 403 || httpStatus == 404 || httpStatus == 410 || httpStatus == 429 || httpStatus == 451) {
+        if (httpStatus == 400 || httpStatus == 401 || httpStatus == 403 || httpStatus == 404 || httpStatus == 407 ||
+            httpStatus == 410 || httpStatus == 429 || httpStatus == 451 ||
+            httpStatus == 500 || httpStatus == 502 || httpStatus == 503 || httpStatus == 504
+        ) {
             return FailoverErrorClass.PERMANENT_SOURCE
+        }
+        if (isResourceReclaimed || errorCode == ERROR_CODE_DECODING_RESOURCES_RECLAIMED) {
+            return FailoverErrorClass.DECODER_RECOVERABLE
         }
         return when (errorCode) {
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
@@ -84,13 +91,14 @@ class SmartFailoverPolicy(
         currentIndex: Int,
         streamUrls: List<String>,
         healthByUrl: Map<String, StreamHealthEntity> = emptyMap(),
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        isResourceReclaimed: Boolean = false
     ): FailoverDecision {
         val currentUrl = streamUrls.getOrNull(currentIndex) ?: ""
 
         if (errorClass == FailoverErrorClass.DECODER_RECOVERABLE && !decoderRecoveryUsed) {
             decoderRecoveryUsed = true
-            return FailoverDecision.RecoverDecoder(delayMs = 200L)
+            return FailoverDecision.RecoverDecoder(delayMs = if (isResourceReclaimed) 350L else 200L)
         }
 
         // If a pre-checked healthy alternative URL is waiting, skip slow retries and switch immediately (<1s failover)
@@ -161,5 +169,10 @@ class SmartFailoverPolicy(
             }
         }
         return null
+    }
+
+    companion object {
+        // Matches Media3 1.4+ PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED (not exposed in 1.3.1)
+        const val ERROR_CODE_DECODING_RESOURCES_RECLAIMED = 4006
     }
 }

@@ -14,12 +14,28 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.SatelliteAlt
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
+import kotlin.math.abs
+import kotlin.math.hypot
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,10 +84,18 @@ fun ClassicUyduChannelList(
     onSelectChannel: (Channel) -> Unit,
     onToggleFavorite: (Channel) -> Unit,
     onLongPressChannel: (Channel) -> Unit = onToggleFavorite,
+    onReorderChannel: ((channelId: String, targetIndex: Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNeumorphicPalette.current
     val listState = rememberLazyListState()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val dragThresholdPx = with(density) { 10.dp.toPx() }
+    val latestChannels by rememberUpdatedState(channels)
+    var draggingChannelId by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var totalDragAbsY by remember { mutableFloatStateOf(0f) }
     var focusedChannel by remember { mutableStateOf<Channel?>(null) }
     val activeInfoChannel = focusedChannel ?: selectedChannel ?: channels.firstOrNull()
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
@@ -129,10 +153,14 @@ fun ClassicUyduChannelList(
                     cornerRadius = 6.dp
                 )
                 Text(
-                    text = "TÜRKSAT • ${categoryLabel.uppercase(Locale("tr", "TR"))}",
+                    text = if (draggingChannelId != null) {
+                        "SÜRÜKLEYEREK TAŞI"
+                    } else {
+                        "TÜRKSAT • ${categoryLabel.uppercase(Locale("tr", "TR"))}"
+                    },
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFFF1F5F9),
+                    color = if (draggingChannelId != null) SignalGold else Color(0xFFF1F5F9),
                     letterSpacing = 0.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -213,7 +241,20 @@ fun ClassicUyduChannelList(
             state = listState,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .longPressReorderableList(
+                    listState = listState,
+                    channels = channels,
+                    defaultItemHeightPx = with(density) { 42.dp.roundToPx() },
+                    dragThresholdPx = dragThresholdPx,
+                    haptic = haptic,
+                    onDragStateChanged = { id, offset ->
+                        draggingChannelId = id
+                        dragOffsetY = offset
+                    },
+                    onReorderChannel = onReorderChannel,
+                    onLongPressChannel = onLongPressChannel
+                ),
             contentPadding = PaddingValues(vertical = 2.dp)
         ) {
             itemsIndexed(
@@ -221,10 +262,13 @@ fun ClassicUyduChannelList(
                 key = { idx, ch -> "uydu_${uyduKeys.getOrElse(idx) { ch.id }}" },
                 contentType = { _, _ -> "uydu_row" }
             ) { index, channel ->
+                val isDragging = draggingChannelId == channel.id
                 ClassicUyduRow(
                     index = index,
                     channel = channel,
                     isSelected = selectedChannel?.id == channel.id,
+                    isDragging = isDragging,
+                    dragOffsetY = if (isDragging) dragOffsetY else 0f,
                     streamHealth = streamHealthMap[channel.url],
                     onFocusGained = { focusedChannel = channel },
                     onSelect = { onSelectChannel(channel) },
@@ -309,6 +353,8 @@ private fun ClassicUyduRow(
     index: Int,
     channel: Channel,
     isSelected: Boolean,
+    isDragging: Boolean = false,
+    dragOffsetY: Float = 0f,
     streamHealth: StreamHealthEntity?,
     onFocusGained: () -> Unit,
     onSelect: () -> Unit,
@@ -326,6 +372,7 @@ private fun ClassicUyduRow(
         !StreamQualityScorer.isKnownInactive(streamHealth)
 
     val rowBgModifier = when {
+        isDragging -> Modifier.background(Color(0xFF1A3A66))
         isCursorFocused -> Modifier.background(UyduFocusBrush)
         isSelected -> Modifier.background(UyduSelectedBrush)
         index % 2 == 0 -> Modifier.background(UyduRowEvenColor)
@@ -334,14 +381,20 @@ private fun ClassicUyduRow(
 
     Row(
         modifier = Modifier
+            .zIndex(if (isDragging) 1f else 0f)
+            .graphicsLayer {
+                translationY = if (isDragging) dragOffsetY else 0f
+                scaleX = if (isDragging) 1.02f else 1f
+                scaleY = if (isDragging) 1.02f else 1f
+            }
             .testTag("uydu_row_${channel.id}")
             .fillMaxWidth()
             .height(42.dp)
             .tactilePressScale(interactionSource, pressedScale = 0.985f)
             .then(rowBgModifier)
             .then(
-                if (isCursorFocused) {
-                    Modifier.border(1.8.dp, SignalGold)
+                if (isCursorFocused || isDragging) {
+                    Modifier.border(if (isDragging) 2.dp else 1.8.dp, SignalGold)
                 } else if (isSelected) {
                     Modifier.border(0.9.dp, NeonCyan.copy(alpha = 0.55f))
                 } else {
@@ -373,12 +426,18 @@ private fun ClassicUyduRow(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 onClick = onSelect,
-                onLongClick = onLongPress
+                onLongClick = null
             )
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Classic receiver left active cursor bar
+        // Subtle tactile drag handle + active cursor bar
+        Icon(
+            imageVector = Icons.Rounded.DragIndicator,
+            contentDescription = null,
+            tint = if (isDragging) SignalGold else Color(0xFF475569).copy(alpha = 0.55f),
+            modifier = Modifier.size(13.dp)
+        )
         Box(
             modifier = Modifier
                 .width(3.dp)
@@ -386,14 +445,14 @@ private fun ClassicUyduRow(
                 .clip(RoundedCornerShape(1.5.dp))
                 .background(
                     when {
-                        isCursorFocused -> SignalGold
+                        isDragging || isCursorFocused -> SignalGold
                         isSelected -> NeonCyan
                         else -> Color.Transparent
                     }
                 )
         )
 
-        Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.width(5.dp))
 
         // Borderless sequential per-category channel number
         Text(
@@ -491,3 +550,106 @@ private fun ClassicUyduRow(
         }
     }
 }
+
+/**
+ * Shared conflict-free long-press & vertical drag-to-reorder gesture modifier for LazyColumn.
+ * Runs on PointerEventPass.Initial so quick taps and normal scrolling pass through untouched
+ * to child clickable rows and LazyColumn, while holding past longPressTimeoutMillis either
+ * drags the channel live or (on release without movement) triggers the reorder action dialog.
+ */
+@Composable
+internal fun Modifier.longPressReorderableList(
+    listState: LazyListState,
+    channels: List<Channel>,
+    defaultItemHeightPx: Int,
+    dragThresholdPx: Float,
+    haptic: HapticFeedback,
+    onDragStateChanged: (channelId: String?, offsetY: Float) -> Unit,
+    onReorderChannel: ((channelId: String, targetIndex: Int) -> Unit)?,
+    onLongPressChannel: (Channel) -> Unit
+): Modifier {
+    val latestChannels by rememberUpdatedState(channels)
+    val latestOnReorder by rememberUpdatedState(onReorderChannel)
+    val latestOnLongPress by rememberUpdatedState(onLongPressChannel)
+    val latestOnDragState by rememberUpdatedState(onDragStateChanged)
+
+    return this.pointerInput(listState) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val startOffset = down.position
+            val hit = listState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+                startOffset.y.toInt() in info.offset..(info.offset + info.size)
+            } ?: return@awaitEachGesture
+            val targetChannel = latestChannels.getOrNull(hit.index) ?: return@awaitEachGesture
+            val activeId = targetChannel.id
+
+            val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+            val touchSlop = viewConfiguration.touchSlop
+
+            val cancelledBeforeLongPress = withTimeoutOrNull(longPressTimeout) {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                    if (!change.pressed || change.changedToUpIgnoreConsumed()) {
+                        return@withTimeoutOrNull true
+                    }
+                    val delta = change.position - startOffset
+                    if (hypot(delta.x, delta.y) > touchSlop) {
+                        return@withTimeoutOrNull true
+                    }
+                }
+                @Suppress("UNREACHABLE_CODE")
+                true
+            } ?: false
+            if (cancelledBeforeLongPress) return@awaitEachGesture
+
+            var dragOffsetY = 0f
+            var totalDragAbsY = 0f
+            var finishedNormally = false
+            latestOnDragState(activeId, 0f)
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    val dy = change.positionChange().y
+                    if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                        change.consume()
+                        finishedNormally = true
+                        break
+                    }
+                    change.consume()
+                    dragOffsetY += dy
+                    totalDragAbsY += abs(dy)
+
+                    val currentList = latestChannels
+                    val currentIdx = currentList.indexOfFirst { it.id == activeId }
+                    val reorderFn = latestOnReorder
+                    if (currentIdx >= 0 && reorderFn != null) {
+                        val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == currentIdx }
+                        val itemH = (info?.size ?: defaultItemHeightPx).coerceAtLeast(1)
+                        if (dragOffsetY > itemH * 0.6f && currentIdx < currentList.lastIndex) {
+                            reorderFn(activeId, currentIdx + 1)
+                            dragOffsetY -= itemH
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        } else if (dragOffsetY < -itemH * 0.6f && currentIdx > 0) {
+                            reorderFn(activeId, currentIdx - 1)
+                            dragOffsetY += itemH
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    }
+                    latestOnDragState(activeId, dragOffsetY)
+                }
+            } finally {
+                val wasDragged = totalDragAbsY >= dragThresholdPx
+                latestOnDragState(null, 0f)
+                if (finishedNormally && !wasDragged) {
+                    val freshChannel = latestChannels.firstOrNull { it.id == activeId } ?: targetChannel
+                    latestOnLongPress(freshChannel)
+                }
+            }
+        }
+    }
+}
+

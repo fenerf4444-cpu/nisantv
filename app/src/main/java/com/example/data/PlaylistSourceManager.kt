@@ -77,7 +77,9 @@ class PlaylistSourceManager(
     private val v2CatalogDao: V2CatalogDao? = null,
     private val v3SyncDao: V3SyncDao? = null,
     private val nexusBaseUrl: String = "https://dearbulut.github.io/iptv",
-    private val iptvOrgApiBaseUrl: String = "https://iptv-org.github.io/api"
+    private val iptvOrgApiBaseUrl: String = "https://iptv-org.github.io/api",
+    private val famelackDataBaseUrl: String = "https://raw.githubusercontent.com/famelack/famelack-data/main/tv",
+    private val famelackM3uBaseUrl: String = "https://raw.githubusercontent.com/DEvmIb/famelack-channels-m3u/main/m3u"
 ) {
 
     private val appContext: Context? = context?.applicationContext
@@ -125,13 +127,22 @@ class PlaylistSourceManager(
     private val iptvOrgStreamsUrl get() = "$iptvOrgApiBaseUrl/streams.json"
     private val iptvOrgGuidesUrl get() = "$iptvOrgApiBaseUrl/guides.json"
 
+    // Famelack endpoints (resolved relative to configurable base URLs for testability)
+    private val famelackDataTrJsonUrl get() = "$famelackDataBaseUrl/countries/tr.json"
+    private val famelackDataRawTrJsonUrl get() = "$famelackDataBaseUrl/raw/countries/tr.json"
+    private val famelackDataAllJsonUrl get() = "$famelackDataBaseUrl/categories/all.json"
+    private val famelackM3uTrUrl get() = "$famelackM3uBaseUrl/tr.m3u"
+    private val famelackM3uAllUrl get() = "$famelackM3uBaseUrl/all.m3u"
+
     private val primaryTurkishPlaylistSources: List<PlaylistSourceSpec>
         get() = listOf(
+            // PRIMARY TR (priority 1–2, reliability 0.90–0.95)
             PlaylistSourceSpec(
                 name = "IPTV Nexus (TR M3U)",
                 url = nexusTrM3uUrl,
                 priority = 1,
-                reliability = 0.94f,
+                isGlobalPool = false,
+                reliability = 0.95f,
                 sourceId = "iptv_nexus_tr_m3u"
             ),
             PlaylistSourceSpec(
@@ -139,7 +150,7 @@ class PlaylistSourceManager(
                 url = nexusBestM3uUrl,
                 priority = 1,
                 isGlobalPool = true,
-                reliability = 0.92f,
+                reliability = 0.93f,
                 sourceId = "iptv_nexus_best_m3u"
             ),
             PlaylistSourceSpec(
@@ -151,86 +162,115 @@ class PlaylistSourceManager(
                 sourceId = "iptv_nexus_online_m3u"
             ),
             PlaylistSourceSpec(
-                name = "Nexonic Verified",
-                url = "https://nexonic-technologies.github.io/nexonic-iptv/playlists/verified.m3u",
-                priority = 2,
-                reliability = 0.90f,
-                sourceId = "nexonic_verified"
-            ),
-            PlaylistSourceSpec(
-                name = "Nexonic (TR M3U)",
-                url = "https://nexonic-technologies.github.io/nexonic-iptv/playlists/countries/tr.m3u",
-                priority = 2,
-                reliability = 0.88f,
-                sourceId = "nexonic_tr"
-            ),
-            PlaylistSourceSpec(
                 name = "Free-TV/IPTV (TR)",
                 url = "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_turkey.m3u8",
                 priority = 2,
-                reliability = 0.92f,
+                isGlobalPool = false,
+                reliability = 0.93f,
                 sourceId = "freetv_tr"
             ),
             PlaylistSourceSpec(
                 name = "iptv-org (TR Countries)",
                 url = "https://iptv-org.github.io/iptv/countries/tr.m3u",
                 priority = 2,
-                reliability = 0.90f,
+                isGlobalPool = false,
+                reliability = 0.92f,
                 sourceId = "iptv_org_tr_countries"
             ),
             PlaylistSourceSpec(
                 name = "iptv-org (TR Streams)",
                 url = "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/tr.m3u",
                 priority = 2,
-                reliability = 0.89f,
+                isGlobalPool = false,
+                reliability = 0.91f,
                 sourceId = "iptv_org_tr_streams"
             ),
+            PlaylistSourceSpec(
+                name = "Nexonic Verified",
+                url = "https://nexonic-technologies.github.io/nexonic-iptv/playlists/verified.m3u",
+                priority = 2,
+                isGlobalPool = true,
+                reliability = 0.91f,
+                sourceId = "nexonic_verified"
+            ),
+            PlaylistSourceSpec(
+                name = "Nexonic (TR M3U)",
+                url = "https://nexonic-technologies.github.io/nexonic-iptv/playlists/countries/tr.m3u",
+                priority = 2,
+                isGlobalPool = false,
+                reliability = 0.90f,
+                sourceId = "nexonic_tr"
+            ),
+            PlaylistSourceSpec(
+                name = "UzunMuhalefet Legal-IPTV (TR)",
+                url = "https://streams.uzunmuhalefet.com/lists/tr.m3u",
+                priority = 2,
+                isGlobalPool = false,
+                reliability = 0.92f,
+                sourceId = "uzunmuhalefet_tr"
+            ),
+            PlaylistSourceSpec(
+                name = "alpayaydemir Ücretsiz (TR)",
+                url = "https://raw.githubusercontent.com/alpayaydemir-ui/tv-kanal-listesi/main/turkiye-ucretsiz.m3u",
+                priority = 2,
+                isGlobalPool = false,
+                reliability = 0.90f,
+                sourceId = "alpay_ucretsiz"
+            ),
+            PlaylistSourceSpec(
+                name = "Famelack Channels (TR M3U)",
+                url = famelackM3uTrUrl,
+                priority = 2,
+                isGlobalPool = false,
+                reliability = 0.92f,
+                sourceId = "famelack_m3u_tr"
+            ),
+            // YEDEK TR (priority 3–4, reliability 0.82–0.88)
             PlaylistSourceSpec(
                 name = "iptv-org (Türkçe Dil)",
                 url = "https://iptv-org.github.io/iptv/languages/tur.m3u",
                 priority = 3,
-                reliability = 0.86f,
+                isGlobalPool = false,
+                reliability = 0.88f,
                 sourceId = "iptv_org_tur"
             ),
             PlaylistSourceSpec(
                 name = "omerdenizhan/IPTV-M3U",
                 url = "https://raw.githubusercontent.com/omerdenizhan/IPTV-M3U/refs/heads/main/m3u/turkiye.m3u",
                 priority = 3,
-                reliability = 0.84f,
+                isGlobalPool = false,
+                reliability = 0.85f,
                 sourceId = "omerdenizhan_tr"
             ),
             PlaylistSourceSpec(
                 name = "itasli/TURKTV",
                 url = "https://itasli.github.io/TURKTV/index.m3u",
                 priority = 3,
-                reliability = 0.83f,
+                isGlobalPool = false,
+                reliability = 0.84f,
                 sourceId = "itasli_turktv"
             ),
             PlaylistSourceSpec(
-                name = "rideordie16/tv (v2)",
-                url = "https://raw.githubusercontent.com/rideordie16/tv/main/tv2.m3u",
+                name = "iptv-turk-tr/iptv",
+                url = "https://raw.githubusercontent.com/iptv-turk-tr/iptv/main/list.m3u",
+                priority = 3,
+                isGlobalPool = false,
+                reliability = 0.85f,
+                sourceId = "iptv_turk_tr"
+            ),
+            PlaylistSourceSpec(
+                name = "aeborg/repoiptv (TR-EN)",
+                url = "https://raw.githubusercontent.com/aeborg/repoiptv/main/playlist.m3u",
                 priority = 4,
+                isGlobalPool = true,
                 reliability = 0.82f,
-                sourceId = "rideordie_v2"
-            ),
-            PlaylistSourceSpec(
-                name = "rideordie16/tv (v1)",
-                url = "https://raw.githubusercontent.com/rideordie16/tv/main/tv.m3u",
-                priority = 4,
-                reliability = 0.80f,
-                sourceId = "rideordie_v1"
-            ),
-            PlaylistSourceSpec(
-                name = "rideordie16/tv (TinyURL)",
-                url = "http://tinyurl.com/TV2M3",
-                priority = 5,
-                reliability = 0.72f,
-                sourceId = "rideordie_tiny"
+                sourceId = "aeborg_repoiptv"
             )
         )
 
     private val internationalSources: List<PlaylistSourceSpec>
         get() = listOf(
+            // GLOBAL / BACKUP (priority 6+, isGlobalPool = true)
             PlaylistSourceSpec(
                 name = "IPTV Nexus (Global Index M3U)",
                 url = nexusIndexM3uUrl,
@@ -246,6 +286,14 @@ class PlaylistSourceManager(
                 isGlobalPool = true,
                 reliability = 0.86f,
                 sourceId = "freetv_global"
+            ),
+            PlaylistSourceSpec(
+                name = "Famelack Channels (Global M3U)",
+                url = famelackM3uAllUrl,
+                priority = 6,
+                isGlobalPool = true,
+                reliability = 0.87f,
+                sourceId = "famelack_m3u_all"
             ),
             PlaylistSourceSpec(
                 name = "iptv-org (Global Index)",
@@ -296,6 +344,12 @@ class PlaylistSourceManager(
         const val IPTV_ORG_LOGOS_JSON = "https://iptv-org.github.io/api/logos.json"
         const val IPTV_ORG_STREAMS_JSON = "https://iptv-org.github.io/api/streams.json"
         const val IPTV_ORG_GUIDES_JSON = "https://iptv-org.github.io/api/guides.json"
+        const val FAMELACK_DATA_TR_JSON = "https://raw.githubusercontent.com/famelack/famelack-data/main/tv/countries/tr.json"
+        const val FAMELACK_DATA_ALL_JSON = "https://raw.githubusercontent.com/famelack/famelack-data/main/tv/categories/all.json"
+        const val FAMELACK_DATA_COUNTRIES_META_JSON = "https://raw.githubusercontent.com/famelack/famelack-data/main/tv/countries_metadata.json"
+        const val FAMELACK_M3U_TR = "https://raw.githubusercontent.com/DEvmIb/famelack-channels-m3u/main/m3u/tr.m3u"
+        const val FAMELACK_M3U_ALL = "https://raw.githubusercontent.com/DEvmIb/famelack-channels-m3u/main/m3u/all.m3u"
+        const val FAMELACK_M3U_CONTENTS_API = "https://api.github.com/repos/DEvmIb/famelack-channels-m3u/contents/m3u"
         private const val MAX_RESPONSE_BYTES = 64 * 1024 * 1024 // 64 MB disk stream guard
         private const val MAX_STRING_BODY_BYTES = 4 * 1024 * 1024 // 4 MB strict heap String guard
     }
@@ -333,11 +387,60 @@ class PlaylistSourceManager(
         }
     }
 
+    fun getCatalogSourceSpecs(includeInternational: Boolean = true): List<PlaylistSourceSpec> = buildList {
+        add(
+            PlaylistSourceSpec(
+                name = "Famelack Data (TR JSON)",
+                url = famelackDataTrJsonUrl,
+                priority = 1,
+                isGlobalPool = false,
+                reliability = 0.94f,
+                sourceId = "famelack_data_tr_json"
+            )
+        )
+        add(
+            PlaylistSourceSpec(
+                name = "IPTV Nexus (TR API)",
+                url = nexusTrJsonUrl,
+                priority = 1,
+                isGlobalPool = false,
+                reliability = 0.94f,
+                sourceId = "iptv_nexus_tr_json"
+            )
+        )
+        add(
+            PlaylistSourceSpec(
+                name = "IPTV Nexus (Online API)",
+                url = nexusOnlineJsonUrl,
+                priority = 1,
+                isGlobalPool = true,
+                reliability = 0.93f,
+                sourceId = "iptv_nexus_online_json"
+            )
+        )
+        addAll(primaryTurkishPlaylistSources)
+        if (includeInternational) {
+            add(
+                PlaylistSourceSpec(
+                    name = "Famelack Data (Global JSON)",
+                    url = famelackDataAllJsonUrl,
+                    priority = 6,
+                    isGlobalPool = true,
+                    reliability = 0.88f,
+                    sourceId = "famelack_data_all_json"
+                )
+            )
+            addAll(internationalSources)
+        }
+    }
+
     suspend fun fetchAndMergeAllSources(
         existingFavorites: Set<String> = emptySet(),
         includeInternational: Boolean = false,
         customSpecsOverride: List<PlaylistSourceSpec>? = null,
-        customM3uUrl: String = ""
+        customM3uUrl: String = "",
+        customM3uSources: List<PlaylistSourceSpec> = emptyList(),
+        disabledSourceIds: Set<String> = emptySet()
     ): MergedPlaylistResult = withContext(Dispatchers.IO) {
         if (!hasCustomClient && !isOnline()) {
             return@withContext MergedPlaylistResult(
@@ -395,11 +498,17 @@ class PlaylistSourceManager(
                     )
                 )
             }
-            addAll(primaryTurkishPlaylistSources)
+            customM3uSources
+                .filter { UrlSecurityValidator.isSafePlaylistUrl(it.url) && !disabledSourceIds.contains(it.sourceId) }
+                .forEach { add(it) }
+            addAll(primaryTurkishPlaylistSources.filterNot { disabledSourceIds.contains(it.sourceId) })
             if (includeInternational) {
-                addAll(internationalSources)
+                addAll(internationalSources.filterNot { disabledSourceIds.contains(it.sourceId) })
             } else {
-                add(internationalSources.firstOrNull { it.sourceId == "freetv_global" } ?: internationalSources.first())
+                val fallbackGlobal = internationalSources.firstOrNull { it.sourceId == "freetv_global" } ?: internationalSources.first()
+                if (!disabledSourceIds.contains(fallbackGlobal.sourceId)) {
+                    add(fallbackGlobal)
+                }
             }
         }
 
@@ -459,13 +568,15 @@ class PlaylistSourceManager(
             }
 
             val dearbulutTrJob = async {
-                concurrencySemaphore.withPermit {
+                if (disabledSourceIds.contains("iptv_nexus_tr_json")) null
+                else concurrencySemaphore.withPermit {
                     runCatching { fetchDearbulutJsonChannels(metadataMap) }.getOrNull()
                 }
             }
 
             val dearbulutOnlineJob = async {
-                concurrencySemaphore.withPermit {
+                if (disabledSourceIds.contains("iptv_nexus_online_json")) null
+                else concurrencySemaphore.withPermit {
                     runCatching { fetchDearbulutOnlineJsonChannels(includeInternational, metadataMap) }.getOrNull()
                 }
             }
@@ -476,6 +587,40 @@ class PlaylistSourceManager(
                 runCatching { logosJob.await() }
                 concurrencySemaphore.withPermit {
                     runCatching { fetchIptvOrgStreamsJson(metadataMap, includeInternational) }.getOrNull()
+                }
+            }
+
+            val famelackJsonJob = async {
+                val allowTr = !disabledSourceIds.contains("famelack_data_tr_json")
+                val allowAll = includeInternational && !disabledSourceIds.contains("famelack_data_all_json")
+                if (!allowTr && !allowAll) {
+                    emptyList()
+                } else {
+                    concurrencySemaphore.withPermit {
+                        runCatching {
+                            fetchFamelackJsonChannels(
+                                includeInternational = allowAll,
+                                fetchTurkey = allowTr,
+                                metadataOut = metadataMap,
+                                syncHistoryEntries = syncHistoryEntries,
+                                generatedAt = nexusGeneratedAt
+                            )
+                        }.getOrDefault(emptyList())
+                    }
+                }
+            }
+
+            val existingSourceUrls = sourcesToFetch.map { it.url }.toSet()
+            val famelackM3uDiscoveryJob = async {
+                if (!hasCustomClient && !disabledSourceIds.contains("famelack_m3u_tr")) {
+                    runCatching {
+                        fetchFamelackM3uDiscovery(
+                            includeInternational = includeInternational && !disabledSourceIds.contains("famelack_m3u_all"),
+                            alreadyQueuedUrls = existingSourceUrls
+                        )
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
                 }
             }
 
@@ -498,10 +643,15 @@ class PlaylistSourceManager(
             dearbulutTrJob.await()?.let { fetchedLists.add(it) }
             dearbulutOnlineJob.await()?.let { fetchedLists.add(it) }
             iptvOrgStreamsJob.await()?.let { fetchedLists.add(it) }
+            fetchedLists.addAll(famelackJsonJob.await())
+            fetchedLists.addAll(famelackM3uDiscoveryJob.await())
             fetchedLists.addAll(ipstreetJob.await())
         }
 
-        val sortedFetched = fetchedLists.sortedBy { it.first.priority }
+        val sortedFetched = fetchedLists.sortedWith(
+            compareBy<Pair<PlaylistSourceSpec, List<Channel>>> { it.first.priority }
+                .thenByDescending { it.first.reliability }
+        )
         val activeSources = sortedFetched.map { it.first.name }.distinct().size
         val healthMap = streamHealthDao?.getAllSync()?.associateBy { it.url } ?: emptyMap()
         val regionalMap = regionalEntries.associateBy { it.channelId }
@@ -1283,6 +1433,556 @@ class PlaylistSourceManager(
             )
         }
         reader.endArray()
+    }
+
+    /**
+     * Fetches continuously updated public TV streams from `famelack/famelack-data`,
+     * always prioritizing Turkey (`countries/tr.json`) first and optionally loading
+     * the global catalog (`categories/all.json`) with a conservative item cap.
+     */
+    private suspend fun fetchFamelackJsonChannels(
+        includeInternational: Boolean,
+        metadataOut: MutableMap<String, ChannelMetadataEntry>,
+        syncHistoryEntries: MutableList<SourceSyncHistoryEntity>,
+        generatedAt: String,
+        fetchTurkey: Boolean = true
+    ): List<Pair<PlaylistSourceSpec, List<Channel>>> {
+        val results = mutableListOf<Pair<PlaylistSourceSpec, List<Channel>>>()
+
+        // 1. Always fetch Turkey first (tries standard path, falls back to raw/ path if moved)
+        if (fetchTurkey) {
+            val trStartMs = System.currentTimeMillis()
+            val trChannels = mutableListOf<Channel>()
+            var trUsedUrl = famelackDataTrJsonUrl
+            for (candidateUrl in listOf(famelackDataTrJsonUrl, famelackDataRawTrJsonUrl).distinct()) {
+                if (!UrlSecurityValidator.isSafePlaylistUrl(candidateUrl)) continue
+                val parsed = mutableListOf<Channel>()
+                try {
+                    streamUrlReader(candidateUrl, "Famelack Data (TR JSON)") { reader ->
+                        readFamelackPayload(
+                            reader = reader,
+                            out = parsed,
+                            metadataOut = metadataOut,
+                            sourceName = "Famelack Data (TR)",
+                            sourceId = "famelack_data_tr_json",
+                            defaultCountry = "TR",
+                            onlyTurkish = false,
+                            maxItems = 1500
+                        )
+                    }
+                } catch (e: Exception) {
+                    Log.w("PlaylistSourceManager", "Famelack TR JSON skipped ($candidateUrl): ${e.message}")
+                }
+                if (parsed.isNotEmpty()) {
+                    trUsedUrl = candidateUrl
+                    trChannels.addAll(parsed)
+                    break
+                }
+            }
+
+            // Organically enrich TR channels using famelack-data/tv/categories/*.json
+            if (trChannels.isNotEmpty()) {
+                val categoryMap = fetchFamelackCategoryIndex()
+                if (categoryMap.isNotEmpty()) {
+                    for (i in trChannels.indices) {
+                        val ch = trChannels[i]
+                        val mappedCat = categoryMap[ch.id]
+                            ?: categoryMap[M3uParser.normalizeKey(ch.name)]
+                        if (!mappedCat.isNullOrBlank() && ch.groupName == "Genel" && mappedCat != "Genel") {
+                            trChannels[i] = ch.copy(groupName = mappedCat)
+                        }
+                    }
+                }
+            }
+
+            val trSpec = PlaylistSourceSpec(
+                name = "Famelack Data (TR)",
+                url = trUsedUrl,
+                priority = 1,
+                isGlobalPool = false,
+                reliability = 0.94f,
+                sourceId = "famelack_data_tr_json"
+            )
+            val trCache = runCatching { sourceCacheDao?.getByUrl(trUsedUrl) }.getOrNull()
+            syncHistoryEntries.add(
+                SourceSyncHistoryEntity(
+                    sourceId = trSpec.sourceId,
+                    sourceName = trSpec.name,
+                    generatedAt = generatedAt,
+                    syncedAt = System.currentTimeMillis(),
+                    channelsTotal = trChannels.size,
+                    httpStatus = trCache?.lastStatusCode ?: if (trChannels.isNotEmpty()) 200 else 0,
+                    durationMs = System.currentTimeMillis() - trStartMs,
+                    succeeded = trChannels.isNotEmpty(),
+                    errorMessage = if (trChannels.isNotEmpty()) "" else (trCache?.lastError ?: "Famelack TR verisi alınamadı"),
+                    lastUpdated = System.currentTimeMillis()
+                )
+            )
+            if (trChannels.isNotEmpty()) {
+                results.add(trSpec to trChannels)
+            }
+        }
+
+        // 2. Global pool (`categories/all.json`) fetched only when international mode is enabled
+        if (includeInternational && UrlSecurityValidator.isSafePlaylistUrl(famelackDataAllJsonUrl)) {
+            val allStartMs = System.currentTimeMillis()
+            val allChannels = mutableListOf<Channel>()
+            val allSpec = PlaylistSourceSpec(
+                name = "Famelack Data (Global)",
+                url = famelackDataAllJsonUrl,
+                priority = 6,
+                isGlobalPool = true,
+                reliability = 0.88f,
+                sourceId = "famelack_data_all_json"
+            )
+            try {
+                streamUrlReader(allSpec.url, allSpec.name) { reader ->
+                    readFamelackPayload(
+                        reader = reader,
+                        out = allChannels,
+                        metadataOut = metadataOut,
+                        sourceName = allSpec.name,
+                        sourceId = allSpec.sourceId,
+                        defaultCountry = "INT",
+                        onlyTurkish = false,
+                        maxItems = 500
+                    )
+                }
+            } catch (e: Exception) {
+                Log.w("PlaylistSourceManager", "Famelack Global JSON skipped: ${e.message}")
+            }
+            val allCache = runCatching { sourceCacheDao?.getByUrl(allSpec.url) }.getOrNull()
+            syncHistoryEntries.add(
+                SourceSyncHistoryEntity(
+                    sourceId = allSpec.sourceId,
+                    sourceName = allSpec.name,
+                    generatedAt = generatedAt,
+                    syncedAt = System.currentTimeMillis(),
+                    channelsTotal = allChannels.size,
+                    httpStatus = allCache?.lastStatusCode ?: if (allChannels.isNotEmpty()) 200 else 0,
+                    durationMs = System.currentTimeMillis() - allStartMs,
+                    succeeded = allChannels.isNotEmpty(),
+                    errorMessage = if (allChannels.isNotEmpty()) "" else (allCache?.lastError ?: "Famelack Global verisi alınamadı"),
+                    lastUpdated = System.currentTimeMillis()
+                )
+            )
+            if (allChannels.isNotEmpty()) {
+                results.add(allSpec to normalizeGlobalPoolChannels(allChannels))
+            }
+        }
+
+        return results
+    }
+
+    private fun readFamelackPayload(
+        reader: JsonReader,
+        out: MutableList<Channel>,
+        metadataOut: MutableMap<String, ChannelMetadataEntry>,
+        sourceName: String,
+        sourceId: String,
+        defaultCountry: String,
+        onlyTurkish: Boolean,
+        maxItems: Int
+    ) {
+        when (reader.peek()) {
+            JsonToken.BEGIN_ARRAY -> parseFamelackArray(
+                reader, out, metadataOut, sourceName, sourceId, defaultCountry, onlyTurkish, maxItems
+            )
+            JsonToken.BEGIN_OBJECT -> {
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    val key = reader.nextName()
+                    if ((key == "channels" || key == "items" || key == "streams" || key == "data") &&
+                        reader.peek() == JsonToken.BEGIN_ARRAY
+                    ) {
+                        parseFamelackArray(
+                            reader, out, metadataOut, sourceName, sourceId, defaultCountry, onlyTurkish, maxItems
+                        )
+                    } else {
+                        reader.skipValue()
+                    }
+                }
+                reader.endObject()
+            }
+            else -> reader.skipValue()
+        }
+    }
+
+    private fun parseFamelackArray(
+        reader: JsonReader,
+        out: MutableList<Channel>,
+        metadataOut: MutableMap<String, ChannelMetadataEntry>,
+        sourceName: String,
+        sourceId: String,
+        defaultCountry: String,
+        onlyTurkish: Boolean,
+        maxItems: Int
+    ) {
+        val now = System.currentTimeMillis()
+        reader.beginArray()
+        while (reader.hasNext()) {
+            if (out.size >= maxItems || reader.peek() != JsonToken.BEGIN_OBJECT) {
+                reader.skipValue()
+                continue
+            }
+            var id = ""
+            var title = ""
+            var singleUrl = ""
+            var logo = ""
+            var category = ""
+            var country = ""
+            var language = ""
+            var website = ""
+            var isGeoBlocked = false
+            val streamCandidates = mutableListOf<String>()
+            val altNames = mutableListOf<String>()
+
+            reader.beginObject()
+            while (reader.hasNext()) {
+                when (reader.nextName()) {
+                    "nanoid", "id", "channel_id", "tvg_id" -> {
+                        val candidate = safeNextString(reader)
+                        if (id.isBlank() && candidate.isNotBlank()) id = candidate
+                    }
+                    "name", "title", "tvg_name" -> title = safeNextString(reader)
+                    "url", "stream_url" -> {
+                        val u = safeNextString(reader)
+                        if (u.isNotBlank()) singleUrl = u
+                    }
+                    "isGeoBlocked", "geo_blocked" -> {
+                        isGeoBlocked = when (reader.peek()) {
+                            JsonToken.BOOLEAN -> reader.nextBoolean()
+                            else -> safeNextString(reader).equals("true", ignoreCase = true)
+                        }
+                    }
+                    "sources" -> {
+                        // Famelack v2 schema nests streams under sources: { "streams": [...], "youtube": [...] }
+                        if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                            reader.beginObject()
+                            while (reader.hasNext()) {
+                                when (reader.nextName()) {
+                                    "streams", "iptv_urls", "stream_urls" -> readFamelackStreamUrls(reader, streamCandidates)
+                                    else -> reader.skipValue()
+                                }
+                            }
+                            reader.endObject()
+                        } else if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+                            readFamelackStreamUrls(reader, streamCandidates)
+                        } else {
+                            reader.skipValue()
+                        }
+                    }
+                    "iptv_urls", "stream_urls", "streams" -> readFamelackStreamUrls(reader, streamCandidates)
+                    "logo", "logo_url", "tvg_logo" -> logo = safeNextString(reader)
+                    "category", "group", "group_title" -> category = safeNextString(reader)
+                    "categories" -> {
+                        if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+                            reader.beginArray()
+                            if (reader.hasNext() && category.isBlank()) category = safeNextString(reader)
+                            while (reader.hasNext()) reader.skipValue()
+                            reader.endArray()
+                        } else {
+                            val c = safeNextString(reader)
+                            if (category.isBlank()) category = c
+                        }
+                    }
+                    "country", "country_code" -> country = safeNextString(reader)
+                    "language", "lang" -> language = safeNextString(reader)
+                    "languages" -> {
+                        if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+                            reader.beginArray()
+                            if (reader.hasNext() && language.isBlank()) language = safeNextString(reader)
+                            while (reader.hasNext()) reader.skipValue()
+                            reader.endArray()
+                        } else {
+                            val l = safeNextString(reader)
+                            if (language.isBlank()) language = l
+                        }
+                    }
+                    "website", "official_web_url", "web_url" -> website = safeNextString(reader)
+                    "alt_names" -> {
+                        if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+                            reader.beginArray()
+                            while (reader.hasNext()) {
+                                val a = safeNextString(reader)
+                                if (a.isNotBlank()) altNames.add(a)
+                            }
+                            reader.endArray()
+                        } else reader.skipValue()
+                    }
+                    else -> reader.skipValue()
+                }
+            }
+            reader.endObject()
+
+            if (title.isBlank()) continue
+            val effectiveCountry = country.ifBlank { defaultCountry }.uppercase(Locale.ROOT)
+            val isTurkish = effectiveCountry == "TR" ||
+                language.equals("tur", ignoreCase = true) ||
+                language.equals("tr", ignoreCase = true) ||
+                id.lowercase(Locale.ROOT).endsWith(".tr")
+            if (onlyTurkish && !isTurkish) continue
+
+            val foldedTitle = M3uParser.foldTurkishChars(title.lowercase(Locale.ROOT))
+            val safeUrls = (listOf(singleUrl) + streamCandidates)
+                .map { UrlSecurityValidator.preferHttps(it.trim()) }
+                .filter { it.isNotBlank() && UrlSecurityValidator.isSafeStreamUrl(it) }
+                .filterNot { candidate ->
+                    val l = candidate.lowercase(Locale.ROOT)
+                    l.contains("youtube.com/") ||
+                        l.contains("youtube-nocookie.com/") ||
+                        l.contains("youtu.be/") ||
+                        // Skip known cross-channel misassigned Rehber TV stream attached to A Haber / A Spor in upstream tr.json
+                        (l.contains("/rehbertv/") && !foldedTitle.contains("rehber"))
+                }
+                .distinct()
+
+            if (safeUrls.isEmpty()) continue
+
+            val cleanBaseId = id.substringBefore('@').ifBlank { M3uParser.normalizeKey(title) }
+            val safeLogo = logo.takeIf { UrlSecurityValidator.isSafePlaylistUrl(it) }
+            val safeWeb = website.takeIf { it.startsWith("https://", ignoreCase = true) }.orEmpty()
+
+            if (cleanBaseId.contains(".")) {
+                metadataOut.putIfAbsent(
+                    cleanBaseId.lowercase(Locale.ROOT),
+                    ChannelMetadataEntry(
+                        id = cleanBaseId,
+                        name = title,
+                        country = effectiveCountry,
+                        logoUrl = safeLogo,
+                        altNames = altNames,
+                        officialWebUrl = safeWeb
+                    )
+                )
+            }
+
+            val mappedLang = when {
+                isTurkish -> "TR"
+                language.length == 2 -> language.uppercase(Locale.ROOT)
+                language.equals("eng", ignoreCase = true) -> "EN"
+                else -> if (effectiveCountry == "TR") "TR" else "EN"
+            }
+            val mappedGroup = M3uParser.mapGroup(category, title, id)
+            val resolvedStatus = if (isGeoBlocked) {
+                ChannelStreamStatus.REGIONAL_RESTRICTION
+            } else {
+                ChannelStreamStatus.VERIFYING
+            }
+
+            out.add(
+                Channel(
+                    id = cleanBaseId,
+                    name = title,
+                    groupName = mappedGroup,
+                    url = safeUrls.first(),
+                    backupUrls = if (safeUrls.size > 1) safeUrls.drop(1).joinToString("|") else "",
+                    logoUrl = safeLogo,
+                    isWorking = false,
+                    quality = if (safeUrls.first().contains("1080")) "1080p FHD" else "HD",
+                    country = effectiveCountry,
+                    language = mappedLang,
+                    sourceName = sourceName,
+                    streamStatus = resolvedStatus,
+                    officialWebUrl = safeWeb,
+                    sourceId = sourceId,
+                    lastUpdated = now,
+                    verificationStatus = "UNVERIFIED"
+                )
+            )
+        }
+        reader.endArray()
+    }
+
+    /**
+     * Parses `famelack-data/tv/categories/<cat>.json` files into a channel-id / normalized-name -> Turkish group map
+     * so channels from `countries/tr.json` inherit accurate categories organically.
+     */
+    private suspend fun fetchFamelackCategoryIndex(): Map<String, String> = supervisorScope {
+        val categoryFiles = listOf(
+            "sports" to "Spor",
+            "news" to "Haber",
+            "movies" to "Sinema",
+            "series" to "Dizi",
+            "kids" to "Çocuk",
+            "music" to "Müzik",
+            "documentary" to "Belgesel",
+            "business" to "Ekonomi",
+            "education" to "Eğitim",
+            "entertainment" to "Genel",
+            "lifestyle" to "Genel"
+        )
+        val merged = ConcurrentHashMap<String, String>()
+        val jobs = categoryFiles.map { (slug, trGroup) ->
+            async(Dispatchers.IO) {
+                val url = "$famelackDataBaseUrl/categories/$slug.json"
+                if (!UrlSecurityValidator.isSafePlaylistUrl(url)) return@async
+                try {
+                    streamUrlReader(url, "Famelack Cat ($slug)") { reader ->
+                        if (reader.peek() != JsonToken.BEGIN_ARRAY) return@streamUrlReader
+                        reader.beginArray()
+                        while (reader.hasNext()) {
+                            if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                                reader.skipValue()
+                                continue
+                            }
+                            var nanoid = ""
+                            var name = ""
+                            var country = ""
+                            reader.beginObject()
+                            while (reader.hasNext()) {
+                                when (reader.nextName()) {
+                                    "nanoid", "id" -> if (nanoid.isBlank()) nanoid = safeNextString(reader)
+                                    "name", "title" -> if (name.isBlank()) name = safeNextString(reader)
+                                    "country" -> if (country.isBlank()) country = safeNextString(reader)
+                                    else -> reader.skipValue()
+                                }
+                            }
+                            reader.endObject()
+                            if (country.equals("tr", ignoreCase = true) || country.isBlank()) {
+                                if (nanoid.isNotBlank()) merged.putIfAbsent(nanoid, trGroup)
+                                if (name.isNotBlank()) merged.putIfAbsent(M3uParser.normalizeKey(name), trGroup)
+                            }
+                        }
+                        reader.endArray()
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        jobs.awaitAll()
+        merged
+    }
+
+    /**
+     * Parses a bundled local `famelack_tr.json` InputStream synchronously for instant frame-1 seeding.
+     */
+    fun parseBundledFamelackTrJson(inputStream: java.io.InputStream): List<Channel> {
+        val parsed = mutableListOf<Channel>()
+        val dummyMeta = mutableMapOf<String, ChannelMetadataEntry>()
+        JsonReader(InputStreamReader(inputStream, Charsets.UTF_8)).use { reader ->
+            reader.isLenient = true
+            readFamelackPayload(
+                reader = reader,
+                out = parsed,
+                metadataOut = dummyMeta,
+                sourceName = "Famelack Data (TR)",
+                sourceId = "famelack_data_tr_json",
+                defaultCountry = "TR",
+                onlyTurkish = false,
+                maxItems = 500
+            )
+        }
+        return parsed
+    }
+
+    private fun readFamelackStreamUrls(reader: JsonReader, out: MutableList<String>) {
+        if (reader.peek() != JsonToken.BEGIN_ARRAY) {
+            reader.skipValue()
+            return
+        }
+        reader.beginArray()
+        while (reader.hasNext()) {
+            when (reader.peek()) {
+                JsonToken.STRING -> {
+                    val u = safeNextString(reader)
+                    if (u.isNotBlank()) out.add(u)
+                }
+                JsonToken.BEGIN_OBJECT -> {
+                    var sUrl = ""
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        when (reader.nextName()) {
+                            "url", "stream_url", "src" -> sUrl = safeNextString(reader)
+                            else -> reader.skipValue()
+                        }
+                    }
+                    reader.endObject()
+                    if (sUrl.isNotBlank()) out.add(sUrl)
+                }
+                else -> reader.skipValue()
+            }
+        }
+        reader.endArray()
+    }
+
+    /**
+     * Discovers live `.m3u`/`.m3u8` playlists in `DEvmIb/famelack-channels-m3u/tree/main/m3u`
+     * via the GitHub Contents API, prioritizing Turkish filenames first so even renamed/split
+     * playlists (`turkey.m3u`, `tur.m3u`, `turkiye.m3u`, etc.) are automatically ingested.
+     */
+    private suspend fun fetchFamelackM3uDiscovery(
+        includeInternational: Boolean,
+        alreadyQueuedUrls: Set<String>
+    ): List<Pair<PlaylistSourceSpec, List<Channel>>> = supervisorScope {
+        val results = mutableListOf<Pair<PlaylistSourceSpec, List<Channel>>>()
+        try {
+            val apiJson = fetchUrlWithConditionalCache(
+                url = FAMELACK_M3U_CONTENTS_API,
+                sourceName = "Famelack M3U GitHub API",
+                acceptJson = true
+            ) ?: return@supervisorScope emptyList()
+            if (!apiJson.trimStart().startsWith("[")) return@supervisorScope emptyList()
+
+            val arr = JSONArray(apiJson)
+            val trFiles = mutableListOf<Pair<String, String>>()
+            val intlFiles = mutableListOf<Pair<String, String>>()
+            val trTokens = listOf("tr", "tur", "turkey", "turkiye", "türkiye")
+            val preferredIntl = setOf("all.m3u", "world.m3u", "index.m3u", "de.m3u", "gb.m3u", "uk.m3u", "us.m3u", "az.m3u")
+
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val name = obj.optString("name", "")
+                val dlUrl = obj.optString("download_url", "")
+                if (dlUrl.isBlank() || alreadyQueuedUrls.contains(dlUrl)) continue
+                if (!name.endsWith(".m3u", ignoreCase = true) && !name.endsWith(".m3u8", ignoreCase = true)) continue
+                if (!UrlSecurityValidator.isSafePlaylistUrl(dlUrl)) continue
+
+                val baseName = name.substringBeforeLast('.').lowercase(Locale.ROOT)
+                val isTrFile = trTokens.any { tok ->
+                    baseName == tok ||
+                        baseName.startsWith("${tok}_") ||
+                        baseName.startsWith("${tok}-") ||
+                        baseName.endsWith("_$tok") ||
+                        baseName.endsWith("-$tok")
+                }
+                if (isTrFile) {
+                    trFiles.add(name to dlUrl)
+                } else if (includeInternational && preferredIntl.contains(name.lowercase(Locale.ROOT))) {
+                    intlFiles.add(name to dlUrl)
+                }
+            }
+
+            val targets = buildList {
+                trFiles.take(4).forEach { add(Triple(it.first, it.second, false)) }
+                if (includeInternational) {
+                    intlFiles.take(4).forEach { add(Triple(it.first, it.second, true)) }
+                }
+            }
+
+            val jobs = targets.map { (fileName, dlUrl, isGlobal) ->
+                async {
+                    concurrencySemaphore.withPermit {
+                        val safeId = fileName.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "_").trim('_')
+                        val spec = PlaylistSourceSpec(
+                            name = "Famelack M3U ($fileName)",
+                            url = dlUrl,
+                            priority = if (isGlobal) 6 else 2,
+                            isGlobalPool = isGlobal,
+                            reliability = if (isGlobal) 0.85f else 0.90f,
+                            sourceId = "famelack_m3u_$safeId"
+                        )
+                        val parsed = runCatching { fetchAndParseM3uStreaming(spec, includeInternational) }
+                            .getOrDefault(emptyList())
+                        if (parsed.isNotEmpty()) spec to parsed else null
+                    }
+                }
+            }
+            results.addAll(jobs.awaitAll().filterNotNull())
+        } catch (e: Exception) {
+            Log.w("PlaylistSourceManager", "Famelack M3U discovery skipped: ${e.message}")
+        }
+        results
     }
 
     private suspend fun fetchIptvOrgStreamsJson(

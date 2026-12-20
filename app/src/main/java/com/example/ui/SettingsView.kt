@@ -1,6 +1,9 @@
 package com.example.ui
 
+import android.net.Uri
 import android.view.LayoutInflater
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -30,6 +33,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +55,9 @@ import com.example.ui.theme.RoseLive
 import com.example.ui.theme.SignalGold
 import com.example.utils.SharedPlayerController
 import com.example.utils.computeProportionalResizeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -90,7 +97,12 @@ fun SettingsView(
     val networkTypeLabel by viewModel.networkTypeLabel.collectAsState()
     val liveSourcesStatus by viewModel.liveSourcesStatus.collectAsState()
     val customM3uUrl by viewModel.customM3uUrl.collectAsState()
+    val customM3uSources by viewModel.customM3uSources.collectAsState()
+    val disabledSourceIds by viewModel.disabledSourceIds.collectAsState()
+    val programReminders by viewModel.programReminders.collectAsState()
     val allChannels by viewModel.allChannels.collectAsState()
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
 
     var showPinSetupDialog by remember { mutableStateOf(false) }
     var setupPinText by remember { mutableStateOf("") }
@@ -98,8 +110,70 @@ fun SettingsView(
     var showCustomM3uDialog by remember { mutableStateOf(false) }
     var customM3uInput by remember { mutableStateOf("") }
     var customM3uError by remember { mutableStateOf<String?>(null) }
+    var showSourcesManagerDialog by remember { mutableStateOf(false) }
+    var newSourceName by remember { mutableStateOf("") }
+    var newSourceUrl by remember { mutableStateOf("") }
+    var newSourceError by remember { mutableStateOf<String?>(null) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
     var actionFeedback by remember { mutableStateOf<String?>(null) }
+
+    val localM3uLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val importedCount = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val content = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        val displayName = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Yerel M3U"
+                        if (content.contains("#EXTINF", ignoreCase = true)) {
+                            viewModel.importLocalM3uContent(displayName, content)
+                        } else 0
+                    }.getOrDefault(0)
+                }
+                actionFeedback = if (importedCount > 0) {
+                    "$importedCount kanal yerel M3U dosyasından içe aktarıldı"
+                } else {
+                    "Geçerli M3U içeriği bulunamadı"
+                }
+            }
+        }
+    }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val payload = viewModel.exportBackupJson()
+                        context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                            it.write(payload)
+                        }
+                        true
+                    }.getOrDefault(false)
+                }
+                actionFeedback = if (ok) "Yedek dosyası kaydedildi" else "Yedek oluşturulamadı"
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        raw.isNotBlank() && viewModel.importBackupJson(raw)
+                    }.getOrDefault(false)
+                }
+                actionFeedback = if (ok) "Yedek başarıyla geri yüklendi" else "Geçersiz yedek dosyası"
+            }
+        }
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -876,6 +950,79 @@ fun SettingsView(
                     }
 
                     item {
+                        val totalSources = viewModel.availableBuiltInSources.size
+                        val enabledCount = (totalSources - disabledSourceIds.size).coerceAtLeast(0)
+                        SettingsRow(
+                            title = "Kaynak Yönetimi ve Çoklu M3U",
+                            subtitle = "$enabledCount/$totalSources yerleşik kaynak aktif • ${customM3uSources.size} özel liste • ${programReminders.size} hatırlatıcı",
+                            icon = Icons.Rounded.Tune,
+                            modifier = Modifier.testTag("settings_sources_manager_row"),
+                            actionContent = {
+                                TactileActionPill(
+                                    text = "Yönet",
+                                    accentColor = palette.accentSecondary
+                                )
+                            },
+                            onClick = {
+                                newSourceError = null
+                                showSourcesManagerDialog = true
+                            }
+                        )
+                    }
+
+                    item {
+                        SettingsRow(
+                            title = "Yerel M3U Dosyasından İçe Aktar",
+                            subtitle = "Cihazınızdaki .m3u / .m3u8 çalma listesini izin istemeden seçin",
+                            icon = Icons.Rounded.FolderOpen,
+                            modifier = Modifier.testTag("settings_import_local_m3u_row"),
+                            actionContent = {
+                                TactileActionPill(
+                                    text = "Dosya Seç",
+                                    accentColor = palette.accentPrimary
+                                )
+                            },
+                            onClick = {
+                                localM3uLauncher.launch(arrayOf("*/*"))
+                            }
+                        )
+                    }
+
+                    item {
+                        SettingsRow(
+                            title = "Favori ve Ayarları Yedekle / Geri Yükle",
+                            subtitle = "Kanal sıralaması, favoriler, kaynak tercihleri ve özel listeler (JSON)",
+                            icon = Icons.Rounded.CloudDone,
+                            modifier = Modifier.testTag("settings_backup_row"),
+                            actionContent = {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SettingsOptionChip(
+                                        label = "Dışa Aktar",
+                                        selected = true,
+                                        accent = palette.accentSuccess,
+                                        testTag = "settings_export_backup_button",
+                                        onClick = {
+                                            exportBackupLauncher.launch("nisantv_yedek.json")
+                                        }
+                                    )
+                                    SettingsOptionChip(
+                                        label = "İçe Aktar",
+                                        selected = false,
+                                        accent = palette.accentPrimary,
+                                        testTag = "settings_import_backup_button",
+                                        onClick = {
+                                            importBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                                        }
+                                    )
+                                }
+                            },
+                            onClick = {
+                                exportBackupLauncher.launch("nisantv_yedek.json")
+                            }
+                        )
+                    }
+
+                    item {
                         SettingsRow(
                             title = "İzleme Geçmişini Temizle",
                             subtitle = "Son izlenenler sekmesini ve yerel izleme geçmişi kayıtlarını temizler",
@@ -1236,6 +1383,207 @@ fun SettingsView(
                                 modifier = Modifier.testTag("reset_defaults_confirm_button")
                             ) {
                                 Text("Sıfırla", color = Color.White, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showSourcesManagerDialog) {
+            Dialog(onDismissRequest = { showSourcesManagerDialog = false }) {
+                Box(
+                    modifier = Modifier
+                        .testTag("sources_manager_dialog")
+                        .widthIn(min = 320.dp, max = 520.dp)
+                        .fillMaxWidth()
+                        .height(500.dp)
+                        .liquidGlassSurface(
+                            cornerRadius = 18.dp,
+                            elevation = 10.dp,
+                            surfaceColor = palette.surface,
+                            accentTint = palette.accentSecondary.copy(alpha = 0.25f)
+                        )
+                        .padding(16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Yayın Kaynakları ve Çoklu M3U",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Kaynakları tek tek açıp kapatabilir veya yeni liste ekleyebilirsiniz",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = { showSourcesManagerDialog = false },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Kapat", tint = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+
+                        // Add new custom M3U source inline
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .neumorphicInset(cornerRadius = 12.dp, depth = 1.5.dp)
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = newSourceName,
+                                onValueChange = { newSourceName = it },
+                                label = { Text("Liste Adı (opsiyonel)", fontSize = 11.sp) },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("multi_m3u_name_input")
+                            )
+                            OutlinedTextField(
+                                value = newSourceUrl,
+                                onValueChange = {
+                                    newSourceUrl = it
+                                    newSourceError = null
+                                },
+                                label = { Text("HTTPS M3U / M3U8 Bağlantısı", fontSize = 11.sp) },
+                                singleLine = true,
+                                isError = newSourceError != null,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("multi_m3u_url_input")
+                            )
+                            newSourceError?.let { err ->
+                                Text(err, fontSize = 10.sp, color = palette.accentDanger)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(onClick = { localM3uLauncher.launch(arrayOf("*/*")) }) {
+                                    Text("Dosyadan Al", color = palette.accentSecondary, fontSize = 11.sp)
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Button(
+                                    onClick = {
+                                        if (viewModel.addCustomM3uSource(newSourceName, newSourceUrl)) {
+                                            newSourceName = ""
+                                            newSourceUrl = ""
+                                            newSourceError = null
+                                            actionFeedback = "Özel M3U listesi eklendi"
+                                        } else {
+                                            newSourceError = "Geçerli bir HTTPS M3U adresi girin."
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("multi_m3u_add_button")
+                                ) {
+                                    Text("Ekle", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (customM3uSources.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = "ÖZEL LİSTELERİM (${customM3uSources.size})",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = palette.accentPrimary
+                                    )
+                                }
+                                items(customM3uSources, key = { "custom_${it.id}" }) { src ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .neumorphicInset(cornerRadius = 10.dp, depth = 1.dp)
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(src.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(src.url, fontSize = 9.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.removeCustomM3uSource(src.id) },
+                                            modifier = Modifier.size(48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Sil", tint = palette.accentDanger, modifier = Modifier.size(18.dp))
+                                        }
+                                        SkeuomorphicTactileSwitch(
+                                            checked = src.isEnabled,
+                                            onCheckedChange = { viewModel.toggleCustomM3uSource(src.id, it) },
+                                            focusable = false
+                                        )
+                                    }
+                                }
+                            }
+
+                            item {
+                                Text(
+                                    text = "YERLEŞİK KAYNAKLAR (${viewModel.availableBuiltInSources.size})",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = SignalGold,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                            items(viewModel.availableBuiltInSources, key = { "builtin_${it.sourceId}" }) { spec ->
+                                val isEnabled = !disabledSourceIds.contains(spec.sourceId)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("source_toggle_row_${spec.sourceId}")
+                                        .neumorphicInset(cornerRadius = 10.dp, depth = 1.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            viewModel.toggleBuiltInSourceEnabled(spec.sourceId, !isEnabled)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = spec.name,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            color = if (isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "Öncelik P${spec.priority} • Güven %${(spec.reliability * 100).toInt()}" +
+                                                if (spec.isGlobalPool) " • Global" else " • TR",
+                                            fontSize = 9.5.sp,
+                                            color = if (spec.priority <= 2) palette.accentSuccess else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    SkeuomorphicTactileSwitch(
+                                        checked = isEnabled,
+                                        onCheckedChange = { enabled ->
+                                            viewModel.toggleBuiltInSourceEnabled(spec.sourceId, enabled)
+                                        },
+                                        focusable = false
+                                    )
+                                }
                             }
                         }
                     }

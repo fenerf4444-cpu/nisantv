@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -47,10 +49,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import android.content.Intent
-import android.net.Uri
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -167,21 +173,6 @@ fun BrowseView(
     val hapticEnabled by viewModel.hapticFeedbackEnabled.collectAsState()
     val isNetworkOnline by viewModel.isNetworkOnline.collectAsState()
     val isParentalUnlocked = viewModel.isParentalUnlocked.value
-    val context = LocalContext.current
-
-    val openOfficialWeb: (String) -> Unit = remember(context) {
-        { targetUrl ->
-            if (targetUrl.isNotBlank()) {
-                try {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(intent)
-                } catch (_: Exception) {
-                }
-            }
-        }
-    }
 
     var showPinDialogToUnlockAdult by remember { mutableStateOf(false) }
     var epgDetailChannel by remember { mutableStateOf<Channel?>(null) }
@@ -192,6 +183,9 @@ fun BrowseView(
     val railFocusRequester = remember { FocusRequester() }
     val previewFocusRequester = remember { FocusRequester() }
     val channelAreaFocusRequester = remember { FocusRequester() }
+    val topHeaderFocusRequester = remember { FocusRequester() }
+    val browseModeFocusRequester = remember { FocusRequester() }
+    val channelListFocusRequester = remember { FocusRequester() }
 
     val currentActiveChannel = selectedChannel
 
@@ -352,6 +346,10 @@ fun BrowseView(
                     }
 
                     Row(
+                        modifier = Modifier
+                            .focusGroup()
+                            .focusRequester(topHeaderFocusRequester)
+                            .focusProperties { down = browseModeFocusRequester },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -451,6 +449,7 @@ fun BrowseView(
                                 .focusProperties {
                                     left = railFocusRequester
                                     right = previewFocusRequester
+                                    up = topHeaderFocusRequester
                                 }
                         ) {
                             CategoryHeaderAndFilters(
@@ -470,10 +469,18 @@ fun BrowseView(
                                     val nextQ = if (intlQualityFilter == "1080p+") "Tümü" else "1080p+"
                                     viewModel.setWorldFilters(qualityFilter = nextQ)
                                 },
-                                onEnableInternational = { viewModel.setInternationalEnabled(true) }
+                                onEnableInternational = { viewModel.setInternationalEnabled(true) },
+                                modeBarModifier = Modifier
+                                    .focusRequester(browseModeFocusRequester)
+                                    .focusProperties {
+                                        left = railFocusRequester
+                                        right = previewFocusRequester
+                                        up = topHeaderFocusRequester
+                                        down = channelListFocusRequester
+                                    }
                             )
 
-                            Spacer(modifier = Modifier.height(5.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
 
                             ChannelsBrowserArea(
                                 selectedTab = selectedTab,
@@ -491,11 +498,18 @@ fun BrowseView(
                                 onSelectRemoteHit = { hit -> viewModel.importAndSelectRemoteChannel(hit) },
                                 onSelectChannel = { ch -> viewModel.selectChannel(ch) },
                                 onLongPressChannel = { ch -> reorderChannelTarget = ch },
+                                onReorderChannel = { id, toIdx -> viewModel.reorderChannelToPosition(id, selectedTab, toIdx) },
                                 onOpenEpgModal = { ch -> epgDetailChannel = ch },
-                                minCardWidth = if (isTv) 114.dp else 94.dp,
+                                minCardWidth = if (isTv) 122.dp else 110.dp,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f)
+                                    .focusRequester(channelListFocusRequester)
+                                    .focusProperties {
+                                        left = railFocusRequester
+                                        right = previewFocusRequester
+                                        up = browseModeFocusRequester
+                                    }
                             )
                         }
                     }
@@ -539,7 +553,6 @@ fun BrowseView(
                                 onSwitchSource = { playerController.switchToNextSource() },
                                 onOpenFullscreen = { onSelectChannel(currentActiveChannel) },
                                 onToggleFavorite = { viewModel.toggleFavorite(currentActiveChannel) },
-                                onOpenOfficialWeb = { openOfficialWeb(currentActiveChannel.officialWebUrl) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f)
@@ -690,7 +703,6 @@ fun BrowseView(
                                 onSwitchSource = { playerController.switchToNextSource() },
                                 onOpenFullscreen = { onSelectChannel(currentActiveChannel) },
                                 onToggleFavorite = { viewModel.toggleFavorite(currentActiveChannel) },
-                                onOpenOfficialWeb = { openOfficialWeb(currentActiveChannel.officialWebUrl) },
                                 modifier = Modifier
                                     .weight(0.46f)
                                     .fillMaxHeight()
@@ -732,7 +744,6 @@ fun BrowseView(
                             onToggleMute = { playerController.setMuted(!playerController.isMuted) },
                             onSwitchSource = { playerController.switchToNextSource() },
                             onToggleFavorite = { viewModel.toggleFavorite(currentActiveChannel) },
-                            onOpenOfficialWeb = { openOfficialWeb(currentActiveChannel.officialWebUrl) },
                             onExpandFullscreen = { onSelectChannel(currentActiveChannel) }
                         )
 
@@ -787,8 +798,9 @@ fun BrowseView(
                     onSelectRemoteHit = { hit -> viewModel.importAndSelectRemoteChannel(hit) },
                     onSelectChannel = { ch -> viewModel.selectChannel(ch) },
                     onLongPressChannel = { ch -> reorderChannelTarget = ch },
+                    onReorderChannel = { id, toIdx -> viewModel.reorderChannelToPosition(id, selectedTab, toIdx) },
                     onOpenEpgModal = { ch -> epgDetailChannel = ch },
-                    minCardWidth = if (isTabletPortrait) 102.dp else 94.dp,
+                    minCardWidth = if (isTabletPortrait) 114.dp else 104.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -1273,7 +1285,6 @@ private fun ActivePreviewInfoDeck(
     onSwitchSource: () -> Unit,
     onOpenFullscreen: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onOpenOfficialWeb: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNeumorphicPalette.current
@@ -1355,41 +1366,6 @@ private fun ActivePreviewInfoDeck(
                         color = statusColor,
                         fontSize = 8.sp,
                         fontWeight = FontWeight.ExtraBold
-                    )
-                }
-            }
-
-            if (channel.officialWebUrl.isNotBlank() &&
-                (effectiveStatus != ChannelStreamStatus.WORKING || channel.url.isBlank())
-            ) {
-                var webFocused by remember { mutableStateOf(false) }
-                Row(
-                    modifier = Modifier
-                        .testTag("official_web_fallback_button")
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 32.dp)
-                        .tvFocusGlow(isFocused = webFocused, cornerRadius = 9.dp, focusedScale = 1.03f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(NeonCyan.copy(alpha = 0.16f))
-                        .border(0.8.dp, NeonCyan.copy(alpha = 0.55f), RoundedCornerShape(9.dp))
-                        .onFocusChanged { webFocused = it.isFocused }
-                        .clickable(onClick = onOpenOfficialWeb)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Language,
-                        contentDescription = "Resmî Web Sitesinde İzle",
-                        tint = NeonCyan,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Resmî Web Sitesinde İzle",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = NeonCyan
                     )
                 }
             }
@@ -1580,7 +1556,6 @@ private fun PortraitQuickControlStrip(
     onToggleMute: () -> Unit = {},
     onSwitchSource: () -> Unit = {},
     onToggleFavorite: () -> Unit,
-    onOpenOfficialWeb: () -> Unit,
     onExpandFullscreen: () -> Unit
 ) {
     val palette = LocalNeumorphicPalette.current
@@ -1615,19 +1590,44 @@ private fun PortraitQuickControlStrip(
             Column {
                 Text(
                     text = "$displayNumber  ${channel.name}",
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val nowMs = System.currentTimeMillis()
+                val remainingMin = currentProgram?.let { ((it.endTime - nowMs) / 60_000L).coerceAtLeast(1L) }
                 Text(
-                    text = currentProgram?.title ?: channel.groupName,
+                    text = if (currentProgram != null) {
+                        "${currentProgram.title} • ${remainingMin} dk"
+                    } else {
+                        channel.groupName
+                    },
                     fontSize = 9.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (currentProgram != null) {
+                    val totalDur = (currentProgram.endTime - currentProgram.startTime).coerceAtLeast(1L)
+                    val progress = ((nowMs - currentProgram.startTime).toFloat() / totalDur.toFloat()).coerceIn(0f, 1f)
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(progress)
+                                .background(Brush.horizontalGradient(listOf(NeonCyan, SignalGold)))
+                        )
+                    }
+                }
             }
         }
 
@@ -1637,15 +1637,6 @@ private fun PortraitQuickControlStrip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            if (channel.officialWebUrl.isNotBlank() && effectiveStatus != ChannelStreamStatus.WORKING) {
-                DeckCircleAction(
-                    icon = Icons.Rounded.Language,
-                    contentDescription = "Resmî Web Sitesinde İzle",
-                    tint = NeonCyan,
-                    buttonSize = 30.dp,
-                    onClick = onOpenOfficialWeb
-                )
-            }
             if (streamCount > 1) {
                 Box(
                     modifier = Modifier
@@ -1785,7 +1776,8 @@ private fun CategoryHeaderAndFilters(
     onWorldSubFilterChange: (String) -> Unit,
     onLangFilterChange: (String) -> Unit,
     onQualityFilterToggle: () -> Unit,
-    onEnableInternational: () -> Unit
+    onEnableInternational: () -> Unit,
+    modeBarModifier: Modifier = Modifier
 ) {
     val palette = LocalNeumorphicPalette.current
     val accent = selectedTab.genreAccent()
@@ -1831,7 +1823,8 @@ private fun CategoryHeaderAndFilters(
             if (selectedTab != SmartCategoryTab.EPG) {
                 BrowseModeSegmentedBar(
                     currentMode = browseMode,
-                    onSelectMode = onBrowseModeChange
+                    onSelectMode = onBrowseModeChange,
+                    modifier = modeBarModifier
                 )
             }
         }
@@ -1890,17 +1883,19 @@ private fun CategoryHeaderAndFilters(
 @Composable
 private fun BrowseModeSegmentedBar(
     currentMode: ChannelBrowseMode,
-    onSelectMode: (ChannelBrowseMode) -> Unit
+    onSelectMode: (ChannelBrowseMode) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalNeumorphicPalette.current
-    val borderCol = if (palette.isDark) Color.White.copy(alpha = 0.08f) else Color(0xFFCBD5E1)
+    val borderCol = if (palette.isDark) Color.White.copy(alpha = 0.12f) else Color(0xFFCBD5E1)
     Row(
-        modifier = Modifier
-            .neumorphicInset(cornerRadius = 9.dp, depth = 1.5.dp, wellColor = palette.pressed.copy(alpha = 0.85f))
-            .clip(RoundedCornerShape(9.dp))
-            .border(0.6.dp, borderCol, RoundedCornerShape(9.dp))
-            .padding(2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = modifier
+            .focusGroup()
+            .neumorphicInset(cornerRadius = 10.dp, depth = 1.5.dp, wellColor = palette.pressed.copy(alpha = 0.88f))
+            .clip(RoundedCornerShape(10.dp))
+            .border(0.7.dp, borderCol, RoundedCornerShape(10.dp))
+            .padding(2.5.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Uydu MUST be first
@@ -1920,22 +1915,22 @@ private fun BrowseModeSegmentedBar(
             Row(
                 modifier = Modifier
                     .testTag("browse_mode_${mode.name.lowercase()}")
-                    .height(28.dp)
+                    .height(32.dp)
                     .tactilePressScale(interactionSource, pressedScale = 0.93f)
-                    .tvFocusGlow(isFocused = isFocused, cornerRadius = 7.dp, focusedScale = 1.05f, borderWidth = 1.5.dp)
-                    .clip(RoundedCornerShape(7.dp))
+                    .tvFocusGlow(isFocused = isFocused, cornerRadius = 8.dp, focusedScale = 1.07f, borderWidth = 2.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(
                         when {
+                            isFocused -> activeAccent.copy(alpha = 0.34f)
                             selected -> activeAccent.copy(alpha = 0.22f)
-                            isFocused -> palette.raised
                             else -> Color.Transparent
                         }
                     )
                     .then(
-                        if (selected) {
-                            Modifier.border(0.8.dp, activeAccent.copy(alpha = 0.65f), RoundedCornerShape(7.dp))
-                        } else {
-                            Modifier
+                        when {
+                            isFocused -> Modifier.border(1.4.dp, palette.focusRingPrimary, RoundedCornerShape(8.dp))
+                            selected -> Modifier.border(0.9.dp, activeAccent.copy(alpha = 0.72f), RoundedCornerShape(8.dp))
+                            else -> Modifier
                         }
                     )
                     .onFocusChanged { hasFocus = it.isFocused }
@@ -1944,26 +1939,26 @@ private fun BrowseModeSegmentedBar(
                         indication = LocalIndication.current,
                         onClick = { onSelectMode(mode) }
                     )
-                    .padding(horizontal = 7.dp),
+                    .padding(horizontal = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
                     tint = when {
-                        isFocused -> palette.focusRingPrimary
+                        isFocused -> Color.White
                         selected -> activeAccent
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    modifier = Modifier.size(11.dp)
+                    modifier = Modifier.size(12.5.dp)
                 )
                 Text(
                     text = label,
-                    fontSize = 8.5.sp,
-                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    fontSize = 9.5.sp,
+                    fontWeight = if (selected || isFocused) FontWeight.ExtraBold else FontWeight.SemiBold,
                     color = when {
-                        isFocused -> palette.focusRingPrimary
+                        isFocused -> Color.White
                         selected -> activeAccent
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
@@ -1990,6 +1985,7 @@ private fun ChannelsBrowserArea(
     onSelectRemoteHit: (NexusSearchHit) -> Unit,
     onSelectChannel: (Channel) -> Unit,
     onLongPressChannel: (Channel) -> Unit = {},
+    onReorderChannel: ((channelId: String, targetIndex: Int) -> Unit)? = null,
     onOpenEpgModal: (Channel) -> Unit,
     minCardWidth: Dp,
     modifier: Modifier = Modifier
@@ -2131,27 +2127,40 @@ private fun ChannelsBrowserArea(
                     modifier = contentModifier
                 )
             } else {
-                LazyColumn(
-                    state = epgListState,
-                    modifier = contentModifier,
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
-                ) {
-                    itemsIndexed(
-                        items = displayChannels,
-                        key = { idx, ch -> "epg_${stableKeys.getOrElse(idx) { ch.id }}" },
-                        contentType = { _, _ -> "epg_row" }
-                    ) { _, channel ->
-                        CleanEpgRow(
-                            channel = channel,
-                            curProg = viewModel.currentPrograms[channel.id],
-                            nextProg = viewModel.nextPrograms[channel.id],
-                            isSelected = currentActiveChannel?.id == channel.id,
-                            onSelect = {
-                                onSelectChannel(channel)
-                                onOpenEpgModal(channel)
-                            }
-                        )
+                val reminders by viewModel.programReminders.collectAsState()
+                val reminderKeys = remember(reminders) {
+                    reminders.map { "${it.channelId}_${it.startTimeMs}" }.toSet()
+                }
+                Column(modifier = contentModifier) {
+                    EpgTimelineAxisHeader()
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LazyColumn(
+                        state = epgListState,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                    ) {
+                        itemsIndexed(
+                            items = displayChannels,
+                            key = { idx, ch -> "epg_${stableKeys.getOrElse(idx) { ch.id }}" },
+                            contentType = { _, _ -> "epg_row" }
+                        ) { _, channel ->
+                            val curProg = viewModel.currentPrograms[channel.id]
+                            val nextProg = viewModel.nextPrograms[channel.id]
+                            val hasReminder = (curProg != null && "${channel.id}_${curProg.startTime}" in reminderKeys) ||
+                                (nextProg != null && "${channel.id}_${nextProg.startTime}" in reminderKeys)
+                            CleanEpgRow(
+                                channel = channel,
+                                curProg = curProg,
+                                nextProg = nextProg,
+                                isSelected = currentActiveChannel?.id == channel.id,
+                                hasReminder = hasReminder,
+                                onSelect = {
+                                    onSelectChannel(channel)
+                                    onOpenEpgModal(channel)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -2173,9 +2182,9 @@ private fun ChannelsBrowserArea(
                         state = gridState,
                         columns = GridCells.Adaptive(minSize = minCardWidth),
                         modifier = contentModifier,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
                     ) {
                         itemsIndexed(
                             items = displayChannels,
@@ -2196,9 +2205,29 @@ private fun ChannelsBrowserArea(
                     }
                 }
                 ChannelBrowseMode.ROW -> {
+                    val haptic = LocalHapticFeedback.current
+                    val density = LocalDensity.current
+                    val dragThresholdPx = with(density) { 10.dp.toPx() }
+                    val latestRows by rememberUpdatedState(displayChannels)
+                    var draggingRowId by remember { mutableStateOf<String?>(null) }
+                    var rowDragOffsetY by remember { mutableFloatStateOf(0f) }
+                    var rowTotalDragAbsY by remember { mutableFloatStateOf(0f) }
+
                     LazyColumn(
                         state = rowListState,
-                        modifier = contentModifier,
+                        modifier = contentModifier.longPressReorderableList(
+                            listState = rowListState,
+                            channels = displayChannels,
+                            defaultItemHeightPx = with(density) { 58.dp.roundToPx() },
+                            dragThresholdPx = dragThresholdPx,
+                            haptic = haptic,
+                            onDragStateChanged = { id, offset ->
+                                draggingRowId = id
+                                rowDragOffsetY = offset
+                            },
+                            onReorderChannel = onReorderChannel,
+                            onLongPressChannel = onLongPressChannel
+                        ),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(horizontal = 3.dp, vertical = 4.dp)
                     ) {
@@ -2207,10 +2236,14 @@ private fun ChannelsBrowserArea(
                             key = { idx, ch -> "row_${stableKeys.getOrElse(idx) { ch.id }}" },
                             contentType = { _, _ -> "channel_row" }
                         ) { index, channel ->
+                            val isDragging = draggingRowId == channel.id
                             ChannelRowItem(
                                 channel = channel,
                                 currentProgram = viewModel.currentPrograms[channel.id],
                                 isSelected = currentActiveChannel?.id == channel.id,
+                                isDragging = isDragging,
+                                dragOffsetY = if (isDragging) rowDragOffsetY else 0f,
+                                enableCombinedLongClick = false,
                                 streamHealth = streamHealthMap[channel.url],
                                 displayNumber = index + 1,
                                 onSelect = { onSelectChannel(channel) },
@@ -2231,6 +2264,7 @@ private fun ChannelsBrowserArea(
                         onSelectChannel = onSelectChannel,
                         onToggleFavorite = { viewModel.toggleFavorite(it) },
                         onLongPressChannel = onLongPressChannel,
+                        onReorderChannel = onReorderChannel,
                         modifier = contentModifier
                     )
                 }
@@ -2469,6 +2503,86 @@ private fun FilterChipButton(
 }
 
 @Composable
+private fun EpgTimelineAxisHeader() {
+    val palette = LocalNeumorphicPalette.current
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val ticks = remember {
+        val now = System.currentTimeMillis()
+        val halfHourMs = 30 * 60_000L
+        val base = (now / halfHourMs) * halfHourMs
+        (0..4).map { idx ->
+            val ts = base + idx * halfHourMs
+            if (idx == 0) "ŞİMDİ" else timeFmt.format(Date(ts))
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("epg_timeline_axis")
+            .liquidGlassSurface(
+                cornerRadius = 11.dp,
+                elevation = 2.dp,
+                surfaceColor = palette.surface,
+                accentTint = palette.accentPrimary.copy(alpha = 0.22f),
+                borderWidth = 0.75.dp
+            )
+            .clip(RoundedCornerShape(11.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.width(126.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(RoseLive)
+            )
+            Text(
+                text = "CANLI REHBER",
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.6.sp,
+                color = palette.accentPrimary,
+                maxLines = 1
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ticks.forEachIndexed { idx, label ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = label,
+                        fontSize = 9.sp,
+                        fontWeight = if (idx == 0) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        color = if (idx == 0) SignalGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(if (idx == 0) 2.5.dp else 1.dp)
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(
+                                if (idx == 0) SignalGold else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                            )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DailyEpgModal(
     channel: Channel,
     viewModel: MainViewModel,
@@ -2476,17 +2590,49 @@ private fun DailyEpgModal(
     onDismiss: () -> Unit
 ) {
     val palette = LocalNeumorphicPalette.current
+    val context = LocalContext.current
+    val reminders by viewModel.programReminders.collectAsState()
     var programs by remember(channel.id) { mutableStateOf<List<EpgProgram>>(emptyList()) }
+    var pendingReminderProg by remember { mutableStateOf<EpgProgram?>(null) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        pendingReminderProg?.let { prog ->
+            viewModel.toggleProgramReminder(channel, prog)
+        }
+        pendingReminderProg = null
+    }
+
     LaunchedEffect(channel.id) {
         programs = viewModel.getDailyEpgForChannel(channel.id)
     }
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
+    val handleReminderClick: (EpgProgram) -> Unit = { prog ->
+        val alreadySet = reminders.any { it.channelId == channel.id && it.startTimeMs == prog.startTime }
+        if (!alreadySet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val hasPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasPerm) {
+                pendingReminderProg = prog
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                viewModel.toggleProgramReminder(channel, prog)
+            }
+        } else {
+            viewModel.toggleProgramReminder(channel, prog)
+        }
+    }
+
     Dialog(onDismissRequest = onDismiss) {
         Box(
             modifier = Modifier
-                .width(380.dp)
-                .heightIn(max = 460.dp)
+                .widthIn(min = 320.dp, max = 420.dp)
+                .fillMaxWidth()
+                .heightIn(max = 480.dp)
                 .claymorphicCard(
                     cornerRadius = 18.dp,
                     elevation = 10.dp,
@@ -2528,9 +2674,11 @@ private fun DailyEpgModal(
                     itemsIndexed(
                         items = programs,
                         key = { idx, prog -> "epg_prog_${idx}_${prog.channelTvgId}_${prog.startTime}" }
-                    ) { _, prog ->
+                    ) { idx, prog ->
                         val now = System.currentTimeMillis()
                         val isLive = now in prog.startTime..prog.endTime
+                        val isUpcomingOrLive = prog.endTime > now
+                        val isSet = reminders.any { it.channelId == channel.id && it.startTimeMs == prog.startTime }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2562,6 +2710,46 @@ private fun DailyEpgModal(
                                     )
                                 }
                             }
+                            if (isUpcomingOrLive) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .testTag("epg_reminder_toggle_$idx")
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (isSet) SignalGold.copy(alpha = 0.22f)
+                                            else palette.accentPrimary.copy(alpha = 0.12f)
+                                        )
+                                        .border(
+                                            width = 0.8.dp,
+                                            color = if (isSet) SignalGold else palette.accentPrimary.copy(alpha = 0.45f),
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable { handleReminderClick(prog) }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isSet) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                                            contentDescription = if (isSet) "Hatırlatıcı kuruldu" else "Hatırlatıcı kur",
+                                            tint = if (isSet) SignalGold else palette.accentPrimary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = if (isSet) "Kuruldu" else "Hatırlat",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSet) SignalGold else palette.accentPrimary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -2576,6 +2764,7 @@ fun CleanEpgRow(
     curProg: EpgProgram?,
     nextProg: EpgProgram?,
     isSelected: Boolean,
+    hasReminder: Boolean = false,
     onSelect: () -> Unit
 ) {
     val palette = LocalNeumorphicPalette.current
@@ -2583,6 +2772,7 @@ fun CleanEpgRow(
     val isFocusedByInteraction by interactionSource.collectIsFocusedAsState()
     var hasFocus by remember { mutableStateOf(false) }
     val isCursorFocused = hasFocus || isFocusedByInteraction
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     Box(
         modifier = Modifier
@@ -2619,7 +2809,7 @@ fun CleanEpgRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                modifier = Modifier.width(136.dp),
+                modifier = Modifier.width(126.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ChannelLogoBadge(
@@ -2627,14 +2817,14 @@ fun CleanEpgRow(
                     cornerRadius = 8.dp,
                     modifier = Modifier
                         .width(42.dp)
-                        .height(34.dp)
+                        .height(32.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
-                        text = "${channel.channelNumber}  ${channel.groupName}",
-                        fontSize = 10.sp,
-                        color = if (isCursorFocused) palette.focusRingPrimary else palette.accentSecondary,
+                        text = "${channel.channelNumber}  ${channel.name}",
+                        fontSize = 10.5.sp,
+                        color = if (isCursorFocused) palette.focusRingPrimary else MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -2650,19 +2840,64 @@ fun CleanEpgRow(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = curProg?.let { "ŞİMDİ: ${it.title}" } ?: "Yayın bilgisi yok",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isSelected) palette.accentPrimary else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val nowMs = System.currentTimeMillis()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = curProg?.let { "ŞİMDİ: ${it.title}" } ?: "Yayın bilgisi yok",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isSelected) palette.accentPrimary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (curProg != null) {
+                        val remMin = ((curProg.endTime - nowMs) / 60_000L).coerceAtLeast(1L)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "${remMin} dk",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.accentSecondary
+                        )
+                    }
+                    if (hasReminder) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = "Hatırlatıcı aktif",
+                            tint = SignalGold,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+                if (curProg != null) {
+                    val totalDur = (curProg.endTime - curProg.startTime).coerceAtLeast(1L)
+                    val progress = ((nowMs - curProg.startTime).toFloat() / totalDur.toFloat()).coerceIn(0f, 1f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(progress)
+                                .background(Brush.horizontalGradient(listOf(NeonCyan, SignalGold)))
+                        )
+                    }
+                }
                 if (nextProg != null) {
                     Text(
-                        text = "SONRAKİ: ${nextProg.title}",
-                        fontSize = 10.sp,
+                        text = "${timeFmt.format(Date(nextProg.startTime))} • SONRAKİ: ${nextProg.title}",
+                        fontSize = 9.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

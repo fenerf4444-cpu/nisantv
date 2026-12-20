@@ -13,7 +13,24 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
+
+data class CustomM3uSource(
+    val id: String,
+    val name: String,
+    val url: String,
+    val isEnabled: Boolean = true
+)
+
+data class ProgramReminder(
+    val id: String,
+    val channelId: String,
+    val channelName: String,
+    val title: String,
+    val startTimeMs: Long,
+    val endTimeMs: Long
+)
 
 enum class UiDesignStyle(val label: String, val shortDescription: String) {
     LIQUID_GLASS(
@@ -42,10 +59,10 @@ val Context.dataStore: DataStore<Preferences>
         } catch (_: Exception) {
             targetFile.absolutePath
         }
-        return settingsDataStoreCache.computeIfAbsent(key) {
-            PreferenceDataStoreFactory.create(
+        return settingsDataStoreCache[key] ?: synchronized(settingsDataStoreCache) {
+            settingsDataStoreCache[key] ?: PreferenceDataStoreFactory.create(
                 produceFile = { targetFile }
-            )
+            ).also { settingsDataStoreCache[key] = it }
         }
     }
 
@@ -84,6 +101,9 @@ class SettingsManager(private val context: Context) {
         val HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("haptic_feedback_enabled")
         val BUFFER_PROFILE = stringPreferencesKey("buffer_profile")
         val CUSTOM_M3U_URL = stringPreferencesKey("custom_m3u_url")
+        val CUSTOM_M3U_LIST = stringPreferencesKey("custom_m3u_list")
+        val DISABLED_SOURCE_IDS = stringPreferencesKey("disabled_source_ids")
+        val PROGRAM_REMINDERS = stringPreferencesKey("program_reminders")
     }
 
     val lastChannelId: Flow<String?> = context.dataStore.data.map { it[LAST_CHANNEL_ID] }
@@ -115,6 +135,89 @@ class SettingsManager(private val context: Context) {
     val hapticFeedbackEnabled: Flow<Boolean> = context.dataStore.data.map { it[HAPTIC_FEEDBACK_ENABLED] ?: true }
     val bufferProfile: Flow<String> = context.dataStore.data.map { it[BUFFER_PROFILE] ?: "Dengeli" }
     val customM3uUrl: Flow<String> = context.dataStore.data.map { it[CUSTOM_M3U_URL] ?: "" }
+
+    val customM3uSources: Flow<List<CustomM3uSource>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[CUSTOM_M3U_LIST] ?: ""
+        if (raw.isBlank()) {
+            emptyList()
+        } else {
+            try {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val id = obj.optString("id", "").trim()
+                        val name = obj.optString("name", "").trim()
+                        val url = obj.optString("url", "").trim()
+                        if (id.isNotBlank() && url.isNotBlank()) {
+                            add(
+                                CustomM3uSource(
+                                    id = id,
+                                    name = name.ifBlank { "Özel Liste #${i + 1}" },
+                                    url = url,
+                                    isEnabled = obj.optBoolean("enabled", true)
+                                )
+                            )
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
+
+    val disabledSourceIds: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[DISABLED_SOURCE_IDS] ?: ""
+        if (raw.isBlank()) {
+            emptySet()
+        } else {
+            try {
+                val arr = JSONArray(raw)
+                buildSet {
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optString(i, "").trim()
+                        if (s.isNotBlank()) add(s)
+                    }
+                }
+            } catch (_: Exception) {
+                emptySet()
+            }
+        }
+    }
+
+    val programReminders: Flow<List<ProgramReminder>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[PROGRAM_REMINDERS] ?: ""
+        if (raw.isBlank()) {
+            emptyList()
+        } else {
+            try {
+                val arr = JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val id = obj.optString("id", "").trim()
+                        val channelId = obj.optString("channelId", "").trim()
+                        val title = obj.optString("title", "").trim()
+                        if (id.isNotBlank() && channelId.isNotBlank() && title.isNotBlank()) {
+                            add(
+                                ProgramReminder(
+                                    id = id,
+                                    channelId = channelId,
+                                    channelName = obj.optString("channelName", channelId),
+                                    title = title,
+                                    startTimeMs = obj.optLong("startTimeMs", 0L),
+                                    endTimeMs = obj.optLong("endTimeMs", 0L)
+                                )
+                            )
+                        }
+                    }
+                }.sortedBy { it.startTimeMs }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
 
     val customChannelOrder: Flow<List<String>> = context.dataStore.data.map { prefs ->
         val raw = prefs[CUSTOM_CHANNEL_ORDER] ?: ""
@@ -285,6 +388,62 @@ class SettingsManager(private val context: Context) {
                 prefs.remove(CUSTOM_M3U_URL)
             } else {
                 prefs[CUSTOM_M3U_URL] = clean
+            }
+        }
+    }
+
+    suspend fun setCustomM3uSources(sources: List<CustomM3uSource>) {
+        context.dataStore.edit { prefs ->
+            if (sources.isEmpty()) {
+                prefs.remove(CUSTOM_M3U_LIST)
+            } else {
+                val arr = JSONArray()
+                sources.distinctBy { it.id }.forEach { src ->
+                    arr.put(
+                        JSONObject().apply {
+                            put("id", src.id)
+                            put("name", src.name)
+                            put("url", src.url)
+                            put("enabled", src.isEnabled)
+                        }
+                    )
+                }
+                prefs[CUSTOM_M3U_LIST] = arr.toString()
+            }
+        }
+    }
+
+    suspend fun setDisabledSourceIds(ids: Set<String>) {
+        context.dataStore.edit { prefs ->
+            if (ids.isEmpty()) {
+                prefs.remove(DISABLED_SOURCE_IDS)
+            } else {
+                val arr = JSONArray()
+                ids.sorted().forEach { arr.put(it) }
+                prefs[DISABLED_SOURCE_IDS] = arr.toString()
+            }
+        }
+    }
+
+    suspend fun setProgramReminders(reminders: List<ProgramReminder>) {
+        context.dataStore.edit { prefs ->
+            if (reminders.isEmpty()) {
+                prefs.remove(PROGRAM_REMINDERS)
+            } else {
+                val arr = JSONArray()
+                reminders.distinctBy { it.id }.take(50).forEach { rem ->
+                    arr.put(
+                        JSONObject().apply {
+                            put("id", rem.id)
+                            put("channelId", rem.channelId)
+                            put("channelName", rem.channelName)
+                            put("title", rem.title)
+                            put("startTimeMs", rem.startTimeMs)
+                            put("endTimeMs", rem.endTimeMs)
+                        }
+                    )
+                }
+                prefs[PROGRAM_REMINDERS] = arr.toString()
             }
         }
     }

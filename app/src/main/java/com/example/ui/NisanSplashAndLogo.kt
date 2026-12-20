@@ -21,10 +21,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,16 +46,19 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,12 +67,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.DisplayFontFamily
-import com.example.ui.theme.LavenderViolet
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.SignalGold
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Corporate 3D Broadcast Emblem for Nisan TV.
@@ -177,9 +181,10 @@ fun NisanTvLogoMark(
 }
 
 /**
- * 3-Second Luxury 3D Corporate Launch Animation for Nisan TV.
- * Performs a 3D perspective spring-in, glass specular light sweep, orbital metallic aura,
- * and smooth corporate wordmark settle while channels initialize in the background.
+ * Animated Fenerbahçe 5-Star Android TV Launch Splash Overlay.
+ * Drives fluid 60fps Ken Burns motion, volumetric light rays, twinkling 5-star glints,
+ * diagonal metallic crest sweep, and golden loading laser on top of the crest artwork
+ * while the channel catalog initializes cleanly in the background.
  */
 @Composable
 fun NisanSplashOverlay(
@@ -188,72 +193,74 @@ fun NisanSplashOverlay(
     preloadingChannelName: String? = null,
     onSplashComplete: () -> Unit
 ) {
-    val density = LocalDensity.current.density
-    val emblemScale = remember { Animatable(0.46f) }
+    val emblemScale = remember { Animatable(0.84f) }
     val emblemAlpha = remember { Animatable(0f) }
-    val tiltX = remember { Animatable(24f) }
-    val tiltY = remember { Animatable(-22f) }
-    val lightSweep = remember { Animatable(-0.25f) }
-    val ringExpand = remember { Animatable(0.62f) }
+    val lightSweep = remember { Animatable(-0.35f) }
     val titleAlpha = remember { Animatable(0f) }
-    val titleOffsetY = remember { Animatable(22f) }
+    val titleOffsetY = remember { Animatable(18f) }
     val progressAnim = remember { Animatable(0f) }
     var exiting by remember { mutableStateOf(false) }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "SplashOrbitTransition")
+    val infiniteTransition = rememberInfiniteTransition(label = "SplashMotionTransition")
     val continuousRayAngle by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6500, easing = LinearEasing),
+            animation = tween(durationMillis = 12000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "SplashOrbitAngle"
+        label = "SplashRayRotation"
     )
     val auraPulse by infiniteTransition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.18f,
+        initialValue = 0.90f,
+        targetValue = 1.12f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "SplashAuraPulse"
+    )
+    val sparklePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "SplashSparklePhase"
+    )
+    val shimmerSlide by infiniteTransition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 950, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "SplashBarShimmer"
     )
 
     LaunchedEffect(visible) {
         if (!visible) return@LaunchedEffect
         launch {
-            emblemAlpha.animateTo(1f, tween(durationMillis = 220, easing = FastOutSlowInEasing))
+            emblemAlpha.animateTo(1f, tween(durationMillis = 210, easing = FastOutSlowInEasing))
         }
         launch {
             emblemScale.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
+                targetValue = 1.03f,
+                animationSpec = tween(durationMillis = 820, easing = FastOutSlowInEasing)
             )
         }
         launch {
-            tiltX.animateTo(0f, tween(durationMillis = 480, easing = FastOutSlowInEasing))
+            delay(90L)
+            lightSweep.animateTo(1.35f, tween(durationMillis = 620, easing = FastOutSlowInEasing))
         }
         launch {
-            tiltY.animateTo(0f, tween(durationMillis = 480, easing = FastOutSlowInEasing))
+            delay(100L)
+            titleAlpha.animateTo(1f, tween(durationMillis = 280, easing = FastOutSlowInEasing))
         }
         launch {
-            ringExpand.animateTo(1f, tween(durationMillis = 640, easing = FastOutSlowInEasing))
-        }
-        launch {
-            delay(110L)
-            lightSweep.animateTo(1.25f, tween(durationMillis = 460, easing = FastOutSlowInEasing))
-        }
-        launch {
-            delay(120L)
-            titleAlpha.animateTo(1f, tween(durationMillis = 300, easing = FastOutSlowInEasing))
-        }
-        launch {
-            delay(120L)
-            titleOffsetY.animateTo(0f, tween(durationMillis = 300, easing = FastOutSlowInEasing))
+            delay(100L)
+            titleOffsetY.animateTo(0f, tween(durationMillis = 280, easing = FastOutSlowInEasing))
         }
         launch {
             progressAnim.animateTo(1f, tween(durationMillis = 740, easing = FastOutSlowInEasing))
@@ -274,18 +281,18 @@ fun NisanSplashOverlay(
 
     AnimatedVisibility(
         visible = visible && !exiting,
-        exit = fadeOut(animationSpec = tween(260)) + scaleOut(targetScale = 1.06f, animationSpec = tween(260))
+        exit = fadeOut(animationSpec = tween(260)) + scaleOut(targetScale = 1.05f, animationSpec = tween(260))
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .testTag("nisan_splash_overlay")
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFF101D38),
-                            Color(0xFF070D1B),
-                            Color(0xFF03050B)
+                            Color(0xFF0E2244),
+                            Color(0xFF07132A),
+                            Color(0xFF030812)
                         )
                     )
                 )
@@ -300,43 +307,76 @@ fun NisanSplashOverlay(
                 },
             contentAlignment = Alignment.Center
         ) {
-            // Studio Depth Radial Aura + Concentric Volumetric Liquid Glass Rings
+            val isLandscape = maxWidth > maxHeight
+            val artworkWidth = if (isLandscape) {
+                minOf(maxWidth * 0.72f, maxHeight * 1.18f)
+            } else {
+                minOf(maxWidth * 1.06f, maxHeight * 0.62f)
+            }
+            val artworkHeight = artworkWidth * (9f / 16f)
+
+            // Rotating volumetric navy-blue & gold light beams + rising dust particles
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val cx = size.width * 0.5f
-                val cy = size.height * 0.43f
-                val baseRadius = size.minDimension * 0.44f
+                val cy = size.height * if (isLandscape) 0.40f else 0.41f
+                val baseRadius = size.minDimension * 0.55f
 
+                // Outer golden-blue atmospheric glow
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            SignalGold.copy(alpha = 0.20f * auraPulse * emblemAlpha.value),
-                            NeonCyan.copy(alpha = 0.14f * emblemAlpha.value),
-                            LavenderViolet.copy(alpha = 0.08f * emblemAlpha.value),
+                            Color(0xFFFACC15).copy(alpha = 0.22f * auraPulse * emblemAlpha.value),
+                            Color(0xFF38BDF8).copy(alpha = 0.16f * emblemAlpha.value),
+                            Color(0xFF0B254E).copy(alpha = 0.10f * emblemAlpha.value),
                             Color.Transparent
                         ),
                         center = Offset(cx, cy),
-                        radius = baseRadius * 1.18f * auraPulse
+                        radius = baseRadius * 1.25f * auraPulse
                     ),
-                    radius = baseRadius * 1.18f * auraPulse,
+                    radius = baseRadius * 1.25f * auraPulse,
                     center = Offset(cx, cy)
                 )
 
-                // Dual expanding specular glass rings
-                listOf(0.28f to 0.30f, 0.40f to 0.18f).forEachIndexed { idx, (rScale, alphaVal) ->
-                    val rad = size.minDimension * rScale * ringExpand.value
+                // Soft rotating diagonal light shafts
+                rotate(degrees = continuousRayAngle, pivot = Offset(cx, cy)) {
+                    for (i in 0 until 6) {
+                        val angle = i * 60f
+                        rotate(degrees = angle, pivot = Offset(cx, cy)) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        if (i % 2 == 0) Color(0xFFFDE047).copy(alpha = 0.055f * emblemAlpha.value)
+                                        else Color(0xFF38BDF8).copy(alpha = 0.055f * emblemAlpha.value),
+                                        Color.Transparent
+                                    ),
+                                    startX = cx - baseRadius * 0.18f,
+                                    endX = cx + baseRadius * 0.18f
+                                ),
+                                topLeft = Offset(cx - baseRadius * 0.18f, cy - baseRadius * 1.35f),
+                                size = Size(baseRadius * 0.36f, baseRadius * 2.7f)
+                            )
+                        }
+                    }
+                }
+
+                // Subtle rising golden ember/dust specks
+                val particleSeeds = listOf(
+                    0.18f to 0.10f, 0.26f to 0.42f, 0.33f to 0.78f,
+                    0.67f to 0.25f, 0.74f to 0.61f, 0.82f to 0.88f,
+                    0.42f to 0.32f, 0.58f to 0.71f, 0.23f to 0.86f,
+                    0.77f to 0.18f, 0.48f to 0.05f, 0.61f to 0.50f
+                )
+                particleSeeds.forEachIndexed { idx, (xFrac, ySeed) ->
+                    val drift = ((sparklePhase + ySeed) % 1f)
+                    val px = size.width * xFrac + sin((sparklePhase + idx * 0.17f) * 2f * PI).toFloat() * 8.dp.toPx()
+                    val py = size.height * (0.78f - drift * 0.62f)
+                    val pAlpha = sin(drift * PI).toFloat().coerceIn(0f, 1f) * 0.65f * emblemAlpha.value
                     drawCircle(
-                        brush = Brush.sweepGradient(
-                            colors = listOf(
-                                NeonCyan.copy(alpha = alphaVal * emblemAlpha.value),
-                                Color.White.copy(alpha = (alphaVal * 0.8f) * emblemAlpha.value),
-                                SignalGold.copy(alpha = alphaVal * emblemAlpha.value),
-                                Color.Transparent
-                            ),
-                            center = Offset(cx, cy)
-                        ),
-                        radius = rad,
-                        center = Offset(cx, cy),
-                        style = Stroke(width = if (idx == 0) 1.6.dp.toPx() else 1.1.dp.toPx())
+                        color = if (idx % 3 == 0) Color(0xFFFDE047).copy(alpha = pAlpha)
+                        else Color(0xFFFBBF24).copy(alpha = pAlpha * 0.85f),
+                        radius = (if (idx % 2 == 0) 2.2f else 1.5f).dp.toPx(),
+                        center = Offset(px, py)
                     )
                 }
             }
@@ -344,130 +384,258 @@ fun NisanSplashOverlay(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(horizontal = 32.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
             ) {
-                // 3D Perspective Animated Corporate Emblem Container
+                // Animated Crest & 5-Star Arch (seamless feathered radial edges)
                 Box(
                     modifier = Modifier
+                        .width(artworkWidth)
+                        .height(artworkHeight)
                         .graphicsLayer {
-                            scaleX = emblemScale.value
-                            scaleY = emblemScale.value
+                            scaleX = emblemScale.value * (0.985f + 0.02f * (auraPulse - 0.90f) / 0.22f)
+                            scaleY = emblemScale.value * (0.985f + 0.02f * (auraPulse - 0.90f) / 0.22f)
                             alpha = emblemAlpha.value
-                            rotationX = tiltX.value
-                            rotationY = tiltY.value
-                            cameraDistance = 12f * density
+                            compositingStrategy = CompositingStrategy.Offscreen
                         }
-                        .size(152.dp)
-                        .liquidGlassSurface(
-                            cornerRadius = 40.dp,
-                            elevation = 18.dp,
-                            surfaceColor = Color(0xCC0A1328),
-                            accentTint = SignalGold.copy(alpha = 0.42f),
-                            borderWidth = 1.2.dp
-                        )
                         .drawWithContent {
                             drawContent()
-                            val r = 40.dp.toPx()
-                            drawRoundRect(
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        SignalGold.copy(alpha = 0.65f),
-                                        Color.White.copy(alpha = 0.28f),
-                                        NeonCyan.copy(alpha = 0.55f)
-                                    )
+
+                            // Diagonal specular sheen sweeping across the crest like a live GIF
+                            val sweepX = lightSweep.value * size.width
+                            if (lightSweep.value in -0.2f..1.25f) {
+                                drawLine(
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            Color(0xFFFFFBEB).copy(alpha = 0.26f),
+                                            Color(0xFFFDE047).copy(alpha = 0.16f),
+                                            Color.Transparent
+                                        ),
+                                        start = Offset(sweepX - size.width * 0.14f, 0f),
+                                        end = Offset(sweepX + size.width * 0.14f, size.height)
+                                    ),
+                                    start = Offset(sweepX - size.width * 0.12f, 0f),
+                                    end = Offset(sweepX + size.width * 0.12f, size.height),
+                                    strokeWidth = size.width * 0.16f,
+                                    blendMode = BlendMode.Plus
+                                )
+                            }
+
+                            // Feather rectangular edges invisibly into the deep navy canvas
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.White,
+                                        0.56f to Color.White,
+                                        0.84f to Color.White.copy(alpha = 0.45f),
+                                        1.0f to Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.5f, size.height * 0.47f),
+                                    radius = size.height * 0.72f
                                 ),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
-                                style = Stroke(width = 1.6.dp.toPx())
+                                blendMode = BlendMode.DstIn
                             )
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    NisanTvLogoMark(
-                        size = 140.dp,
-                        orbitalAngleDeg = continuousRayAngle,
-                        showOrbitalHalo = true,
-                        lightSweepFraction = lightSweep.value
+                    Image(
+                        painter = painterResource(id = R.drawable.img_splash_fb_crest_1797787525354),
+                        contentDescription = "Fenerbahçe 5 Yıldız Açılış Animasyonu",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
+
+                    // Twinkling golden star glints over the 5-star arch
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val stars = listOf(
+                            0.382f to 0.215f,
+                            0.440f to 0.155f,
+                            0.500f to 0.130f,
+                            0.560f to 0.155f,
+                            0.618f to 0.215f
+                        )
+                        stars.forEachIndexed { idx, (fx, fy) ->
+                            val localPhase = (sparklePhase + idx * 0.19f) % 1f
+                            val twinkle = (cos(localPhase * 2f * PI).toFloat() * 0.5f + 0.5f)
+                            val glintAlpha = (0.18f + 0.78f * twinkle * twinkle) * emblemAlpha.value
+                            val center = Offset(size.width * fx, size.height * fy)
+                            val arm = (4.5f + 7f * twinkle).dp.toPx()
+
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFFFFFBEB).copy(alpha = glintAlpha),
+                                        Color(0xFFFACC15).copy(alpha = glintAlpha * 0.45f),
+                                        Color.Transparent
+                                    ),
+                                    center = center,
+                                    radius = arm * 1.4f
+                                ),
+                                radius = arm * 1.4f,
+                                center = center
+                            )
+                            drawLine(
+                                color = Color(0xFFFFFBEB).copy(alpha = glintAlpha),
+                                start = Offset(center.x - arm, center.y),
+                                end = Offset(center.x + arm, center.y),
+                                strokeWidth = 1.4.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = Color(0xFFFFFBEB).copy(alpha = glintAlpha),
+                                start = Offset(center.x, center.y - arm),
+                                end = Offset(center.x, center.y + arm),
+                                strokeWidth = 1.4.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(22.dp))
-
+                // Wordmark & glowing gold loading laser directly beneath the crest
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .offset(y = titleOffsetY.value.dp)
+                        .offset(y = (if (isLandscape) (-26).dp else (-18).dp) + titleOffsetY.value.dp)
                         .alpha(titleAlpha.value)
                         .scale(0.95f + 0.05f * titleAlpha.value)
                 ) {
+                    Text(
+                        text = "FENERBAHÇE",
+                        color = Color(0xFFF8F4E3),
+                        fontFamily = DisplayFontFamily,
+                        fontSize = if (isLandscape) 34.sp else 32.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (2.2f + (1f - titleAlpha.value) * 3.0f).sp
+                    )
+                    Text(
+                        text = "LAUNCHER",
+                        color = Color(0xFFFACC15),
+                        fontFamily = DisplayFontFamily,
+                        fontSize = if (isLandscape) 20.sp else 19.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (4.2f + (1f - titleAlpha.value) * 2.5f).sp,
+                        modifier = Modifier.offset(y = (-3).dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "NİSAN TV",
-                            color = Color.White,
-                            fontFamily = DisplayFontFamily,
-                            fontSize = 31.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = (2.6f + (1f - titleAlpha.value) * 3.2f).sp
+                            text = "ANDROID TV",
+                            color = Color(0xFFE2E8F0),
+                            fontFamily = MonoFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.8.sp
                         )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(0xFFFDE047), Color(0xFFD97706))
-                                    )
-                                )
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "4K",
-                                color = Color(0xFF080D18),
-                                fontFamily = MonoFontFamily,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black
+                        // Clean miniature Android dome emblem drawn with Canvas (API 21+ safe)
+                        Canvas(modifier = Modifier.size(width = 16.dp, height = 11.dp)) {
+                            val w = size.width
+                            val h = size.height
+                            val path = Path().apply {
+                                moveTo(w * 0.1f, h * 0.92f)
+                                cubicTo(w * 0.1f, h * 0.25f, w * 0.9f, h * 0.25f, w * 0.9f, h * 0.92f)
+                                close()
+                            }
+                            drawPath(path = path, color = Color(0xFFF8FAFC))
+                            drawLine(
+                                color = Color(0xFFF8FAFC),
+                                start = Offset(w * 0.30f, h * 0.42f),
+                                end = Offset(w * 0.18f, h * 0.08f),
+                                strokeWidth = 1.4.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = Color(0xFFF8FAFC),
+                                start = Offset(w * 0.70f, h * 0.42f),
+                                end = Offset(w * 0.82f, h * 0.08f),
+                                strokeWidth = 1.4.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                            drawCircle(
+                                color = Color(0xFF07132A),
+                                radius = 1.2.dp.toPx(),
+                                center = Offset(w * 0.36f, h * 0.68f)
+                            )
+                            drawCircle(
+                                color = Color(0xFF07132A),
+                                radius = 1.2.dp.toPx(),
+                                center = Offset(w * 0.64f, h * 0.68f)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(if (isLandscape) 18.dp else 22.dp))
+
+                    // Golden shimmer laser progress bar matching the attached launch graphic
+                    val filled = progressAnim.value.coerceIn(0.08f, 1f)
+                    Canvas(
+                        modifier = Modifier
+                            .width(236.dp)
+                            .height(6.dp)
+                    ) {
+                        val barH = 2.8.dp.toPx()
+                        val topY = (size.height - barH) * 0.5f
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.18f),
+                            topLeft = Offset(0f, topY),
+                            size = Size(size.width, barH),
+                            cornerRadius = CornerRadius(barH, barH)
+                        )
+                        val filledW = size.width * filled
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color(0xFFB45309).copy(alpha = 0.6f),
+                                    Color(0xFFFACC15),
+                                    Color(0xFFFFFBEB),
+                                    Color(0xFFFACC15)
+                                ),
+                                startX = 0f,
+                                endX = filledW
+                            ),
+                            topLeft = Offset(0f, topY),
+                            size = Size(filledW, barH),
+                            cornerRadius = CornerRadius(barH, barH)
+                        )
+                        // Glowing animated beam head sweeping across the track
+                        val glowX = (size.width * shimmerSlide).coerceIn(0f, size.width)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFFFFFBEB).copy(alpha = 0.9f),
+                                    Color(0xFFFACC15).copy(alpha = 0.45f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(glowX, size.height * 0.5f),
+                                radius = 16.dp.toPx()
+                            ),
+                            radius = 16.dp.toPx(),
+                            center = Offset(glowX, size.height * 0.5f)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(7.dp))
 
                     val subtitleText = when {
                         !preloadingChannelName.isNullOrBlank() ->
-                            "CANLI AÇILIYOR • ${preloadingChannelName.uppercase()}"
-                        isCatalogReady -> "KURUMSAL YAYIN PLATFORMU"
-                        else -> "YAYIN AĞI BAŞLATILIYOR..."
+                            "YÜKLENİYOR • ${preloadingChannelName.uppercase()}"
+                        else -> "YÜKLENİYOR..."
                     }
                     Text(
                         text = subtitleText,
-                        color = if (!preloadingChannelName.isNullOrBlank()) NeonCyan else Color(0xFF94A3B8),
-                        fontSize = 10.5.sp,
+                        color = if (!preloadingChannelName.isNullOrBlank()) NeonCyan else Color(0xFFCBD5E1),
+                        fontFamily = MonoFontFamily,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp
+                        letterSpacing = 1.6.sp
                     )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .width(210.dp)
-                            .height(5.dp)
-                            .neumorphicInset(cornerRadius = 3.dp, depth = 2.dp)
-                            .clip(CircleShape)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth(progressAnim.value.coerceIn(0.05f, 1f))
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(SignalGold, NeonCyan, LavenderViolet)
-                                    )
-                                )
-                        )
-                    }
                 }
             }
         }

@@ -1,7 +1,5 @@
 package com.example.ui
 
-import android.content.Intent
-import android.net.Uri
 import android.view.LayoutInflater
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -13,7 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,12 +24,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SatelliteAlt
@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -58,6 +59,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -174,6 +177,8 @@ fun IPTVPlayerView(
     var gestureHudPercent by remember { mutableIntStateOf(0) }
     var gestureHudIsVolume by remember { mutableStateOf(true) }
     var gestureHudNonce by remember { mutableIntStateOf(0) }
+    var zapHudDirection by remember { mutableStateOf<String?>(null) }
+    var zapHudNonce by remember { mutableIntStateOf(0) }
     val playPauseFocusRequester = remember { FocusRequester() }
     val categoryPaneFocusRequester = remember { FocusRequester() }
     val satellitePaneFocusRequester = remember { FocusRequester() }
@@ -182,6 +187,28 @@ fun IPTVPlayerView(
         if (gestureHudLabel != null) {
             delay(1100L)
             gestureHudLabel = null
+        }
+    }
+
+    LaunchedEffect(zapHudNonce) {
+        if (zapHudDirection != null) {
+            delay(950L)
+            zapHudDirection = null
+        }
+    }
+
+    fun triggerQuickZap(next: Boolean, revealOsd: Boolean = true) {
+        if (next) {
+            viewModel.selectNextChannel()
+            zapHudDirection = "Sonraki Kanal"
+        } else {
+            viewModel.selectPreviousChannel()
+            zapHudDirection = "Önceki Kanal"
+        }
+        zapHudNonce++
+        if (revealOsd && activeSheet == PlayerSideSheet.NONE) {
+            showOsd = true
+            osdInteractionNonce++
         }
     }
 
@@ -235,38 +262,34 @@ fun IPTVPlayerView(
                 if (keyEvent.type == KeyEventType.KeyDown) {
                     when (keyEvent.key) {
                         Key.ChannelUp -> {
-                            viewModel.selectNextChannel()
-                            if (activeSheet == PlayerSideSheet.NONE) showOsd = true
+                            triggerQuickZap(next = true, revealOsd = true)
                             true
                         }
                         Key.ChannelDown -> {
-                            viewModel.selectPreviousChannel()
-                            if (activeSheet == PlayerSideSheet.NONE) showOsd = true
+                            triggerQuickZap(next = false, revealOsd = true)
                             true
                         }
                         Key.DirectionUp -> {
                             if (activeSheet == PlayerSideSheet.NONE && !showOsd) {
-                                viewModel.selectNextChannel()
-                                showOsd = true
+                                triggerQuickZap(next = true, revealOsd = true)
                                 true
                             } else false
                         }
                         Key.DirectionDown -> {
                             if (activeSheet == PlayerSideSheet.NONE && !showOsd) {
-                                viewModel.selectPreviousChannel()
-                                showOsd = true
+                                triggerQuickZap(next = false, revealOsd = true)
                                 true
                             } else false
                         }
                         Key.DirectionLeft -> {
                             if (activeSheet == PlayerSideSheet.NONE && !showOsd) {
-                                openSheet(PlayerSideSheet.CHANNELS)
+                                triggerQuickZap(next = false, revealOsd = true)
                                 true
                             } else false
                         }
                         Key.DirectionRight -> {
-                            if (activeSheet == PlayerSideSheet.NONE && !showOsd && streamUrls.size > 1) {
-                                openSheet(PlayerSideSheet.SOURCES)
+                            if (activeSheet == PlayerSideSheet.NONE && !showOsd) {
+                                triggerQuickZap(next = true, revealOsd = true)
                                 true
                             } else false
                         }
@@ -382,53 +405,86 @@ fun IPTVPlayerView(
             )
         }
 
-        // LAYER 0.7: Mobile/Tablet Vertical Swipe Gestures (Left = Volume, Right = Brightness)
+        // LAYER 0.7: Mobile/Tablet Unified Gestures (Vertical = Volume/Brightness, Horizontal = Channel Zap)
         if (!playerController.deviceProfile.isTvDevice &&
             !isInPipMode &&
             !isSplashVisible &&
-            activeSheet == PlayerSideSheet.NONE &&
-            playbackError == null
+            activeSheet == PlayerSideSheet.NONE
         ) {
             val containerWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
             val containerHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+            val density = LocalDensity.current
+            val swipeZapThresholdPx = with(density) { 56.dp.toPx() }
             val currentVolState by rememberUpdatedState(audioVolumePercent)
             val currentBrightState by rememberUpdatedState(screenBrightnessPercent)
+            val currentPlaybackErr by rememberUpdatedState(playbackError)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .zIndex(0.7f)
-                    .pointerInput(containerWidthPx, containerHeightPx) {
+                    .pointerInput(containerWidthPx, containerHeightPx, swipeZapThresholdPx) {
                         var isLeftSide = true
                         var accumVal = 0f
-                        detectVerticalDragGestures(
+                        var lockedAxis = 0 // 0 = undecided, 1 = vertical, 2 = horizontal
+                        var totalDx = 0f
+                        var totalDy = 0f
+                        val lockThreshold = 14f
+                        detectDragGestures(
                             onDragStart = { offset ->
                                 isLeftSide = offset.x < containerWidthPx * 0.5f
+                                lockedAxis = 0
+                                totalDx = 0f
+                                totalDy = 0f
                                 accumVal = if (isLeftSide) {
                                     currentVolState.toFloat()
                                 } else {
                                     (if (currentBrightState <= 0) 60 else currentBrightState).toFloat()
                                 }
                             },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                val deltaPct = (-dragAmount / (containerHeightPx * 0.65f)) * 100f
-                                accumVal = (accumVal + deltaPct).coerceIn(if (isLeftSide) 0f else 10f, 100f)
-                                val rounded = accumVal.roundToInt()
-                                if (isLeftSide) {
-                                    viewModel.setAudioVolumePercent(rounded)
-                                    if (rounded > 0 && playerController.isMuted) {
-                                        playerController.setMuted(false)
-                                    }
-                                    gestureHudIsVolume = true
-                                    gestureHudPercent = rounded
-                                    gestureHudLabel = if (rounded == 0) "Sessiz" else "Ses"
-                                } else {
-                                    viewModel.setScreenBrightnessPercent(rounded)
-                                    gestureHudIsVolume = false
-                                    gestureHudPercent = rounded
-                                    gestureHudLabel = "Parlaklık"
+                            onDragEnd = {
+                                if (lockedAxis == 2 && abs(totalDx) >= swipeZapThresholdPx) {
+                                    triggerQuickZap(next = totalDx < 0f, revealOsd = true)
                                 }
-                                gestureHudNonce++
+                                lockedAxis = 0
+                                totalDx = 0f
+                                totalDy = 0f
+                            },
+                            onDragCancel = {
+                                lockedAxis = 0
+                                totalDx = 0f
+                                totalDy = 0f
+                            },
+                            onDrag = { change, dragAmount ->
+                                totalDx += dragAmount.x
+                                totalDy += dragAmount.y
+                                if (lockedAxis == 0) {
+                                    if (abs(totalDx) > lockThreshold || abs(totalDy) > lockThreshold) {
+                                        lockedAxis = if (abs(totalDx) > abs(totalDy) * 1.15f) 2 else 1
+                                    }
+                                }
+                                if (lockedAxis == 1 && currentPlaybackErr == null) {
+                                    change.consume()
+                                    val deltaPct = (-dragAmount.y / (containerHeightPx * 0.65f)) * 100f
+                                    accumVal = (accumVal + deltaPct).coerceIn(if (isLeftSide) 0f else 10f, 100f)
+                                    val rounded = accumVal.roundToInt()
+                                    if (isLeftSide) {
+                                        viewModel.setAudioVolumePercent(rounded)
+                                        if (rounded > 0 && playerController.isMuted) {
+                                            playerController.setMuted(false)
+                                        }
+                                        gestureHudIsVolume = true
+                                        gestureHudPercent = rounded
+                                        gestureHudLabel = if (rounded == 0) "Sessiz" else "Ses"
+                                    } else {
+                                        viewModel.setScreenBrightnessPercent(rounded)
+                                        gestureHudIsVolume = false
+                                        gestureHudPercent = rounded
+                                        gestureHudLabel = "Parlaklık"
+                                    }
+                                    gestureHudNonce++
+                                } else if (lockedAxis == 2) {
+                                    change.consume()
+                                }
                             }
                         )
                     }
@@ -474,8 +530,8 @@ fun IPTVPlayerView(
 
         if ((playbackError != null || streamUrls.isEmpty()) && !isInPipMode && !isSplashVisible) {
             val statusMessage = playbackError ?: when {
-                channel.officialWebUrl.isNotBlank() ->
-                    "Doğrudan yayın akışı şu anda kullanılamıyor. Kanalın resmî web yayınını açabilirsiniz."
+                streamUrls.size > 1 ->
+                    "Bu yayın akışı şu anda kullanılamıyor. Yeniden deneyebilir veya başka bir kaynak seçebilirsiniz."
                 else ->
                     "Bu kanal için aktif yayın kaynağı bulunamadı."
             }
@@ -497,6 +553,18 @@ fun IPTVPlayerView(
                         )
                         .padding(horizontal = 24.dp, vertical = 20.dp)
                 ) {
+                    val errorBadgeLabel = when {
+                        streamUrls.isEmpty() -> "YAYIN YOK"
+                        playbackError != null -> when {
+                            playbackError.contains("401") || playbackError.contains("403") || playbackError.contains("407") ||
+                                playbackError.contains("yetki", ignoreCase = true) ||
+                                playbackError.contains("bölge", ignoreCase = true) -> "BÖLGE / YETKİ"
+                            playbackError.contains("404") || playbackError.contains("410") ||
+                                playbackError.contains("bulunamadı", ignoreCase = true) -> "YAYIN YOK"
+                            else -> "ERİŞİM YOK"
+                        }
+                        else -> ChannelStreamStatus.shortBadgeTr(effectiveStatus)
+                    }
                     Box(
                         modifier = Modifier
                             .testTag("player_error_status_badge")
@@ -505,7 +573,7 @@ fun IPTVPlayerView(
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = ChannelStreamStatus.shortBadgeTr(effectiveStatus),
+                            text = errorBadgeLabel,
                             color = SignalGold,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.ExtraBold
@@ -555,50 +623,6 @@ fun IPTVPlayerView(
                             ) {
                                 Text("Kaynak Seç", color = SignalGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
-                        }
-                    }
-                    if (channel.officialWebUrl.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        var webBtnFocused by remember { mutableStateOf(false) }
-                        Row(
-                            modifier = Modifier
-                                .testTag("player_official_web_button")
-                                .defaultMinSize(minHeight = 48.dp)
-                                .tvFocusGlow(isFocused = webBtnFocused, cornerRadius = 12.dp, focusedScale = 1.04f)
-                                .claymorphicCard(
-                                    cornerRadius = 12.dp,
-                                    elevation = 5.dp,
-                                    surfaceColor = Color(0xFF0E293D),
-                                    accentTint = NeonCyan
-                                )
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, NeonCyan.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                                .onFocusChanged { webBtnFocused = it.isFocused }
-                                .clickable {
-                                    try {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(channel.officialWebUrl)).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        context.startActivity(intent)
-                                    } catch (_: Exception) {
-                                    }
-                                }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Language,
-                                contentDescription = "Resmî Web Sitesinde İzle",
-                                tint = NeonCyan,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Resmî Web Sitesinde İzle",
-                                color = NeonCyan,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.sp
-                            )
                         }
                     }
                 }
@@ -930,7 +954,68 @@ fun IPTVPlayerView(
             }
         }
 
-        // LAYER 2: Sleek Centered Bottom Transport Ribbon (3-slot Row so Play/Pause never overlaps left/right slots)
+        // LAYER 1.9: Subtle Edge Quick-Zap Buttons for Touch Screens (Tablets & Phones)
+        if (!playerController.deviceProfile.isTvDevice &&
+            showOsd &&
+            !isSplashVisible &&
+            activeSheet == PlayerSideSheet.NONE &&
+            !isInPipMode
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .zIndex(2f)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Left))
+                    .padding(start = 10.dp)
+                    .testTag("player_quick_zap_prev")
+                    .size(48.dp)
+                    .liquidGlassSurface(
+                        cornerRadius = 24.dp,
+                        elevation = 6.dp,
+                        surfaceColor = Color(0x7A091220),
+                        accentTint = NeonCyan.copy(alpha = 0.28f),
+                        borderWidth = 0.8.dp
+                    )
+                    .clip(CircleShape)
+                    .clickable { triggerQuickZap(next = false, revealOsd = true) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronLeft,
+                    contentDescription = "Önceki Kanal",
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .zIndex(2f)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Right))
+                    .padding(end = 10.dp)
+                    .testTag("player_quick_zap_next")
+                    .size(48.dp)
+                    .liquidGlassSurface(
+                        cornerRadius = 24.dp,
+                        elevation = 6.dp,
+                        surfaceColor = Color(0x7A091220),
+                        accentTint = NeonCyan.copy(alpha = 0.28f),
+                        borderWidth = 0.8.dp
+                    )
+                    .clip(CircleShape)
+                    .clickable { triggerQuickZap(next = true, revealOsd = true) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = "Sonraki Kanal",
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        }
+
+        // LAYER 2: Sleek Upgraded 3-Zone Bottom Transport Ribbon
         AnimatedVisibility(
             visible = showOsd && !isSplashVisible && numericBuffer.isEmpty() && activeSheet == PlayerSideSheet.NONE && !isInPipMode,
             enter = fadeIn(tween(140)) + slideInVertically(tween(150)) { it },
@@ -952,36 +1037,53 @@ fun IPTVPlayerView(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Transparent, Color(0x9905080F), Color(0xE805080F))
+                            listOf(Color.Transparent, Color(0xAD05080F), Color(0xF005080F))
                         )
                     )
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // LEFT SLOT: Concise EPG title + live progress bar + next program hint
+                // LEFT SLOT: Concise EPG title + live progress bar + remaining min + next program hint
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 10.dp),
+                        .padding(end = 10.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { openSheet(PlayerSideSheet.CHANNELS) }
+                        .padding(vertical = 2.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
+                    val nowMs = System.currentTimeMillis()
                     if (curProg != null) {
-                        val nowMs = System.currentTimeMillis()
                         val totalDur = (curProg.endTime - curProg.startTime).coerceAtLeast(1L)
                         val progress = ((nowMs - curProg.startTime).toFloat() / totalDur.toFloat()).coerceIn(0f, 1f)
-                        Text(
-                            text = curProg.title,
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        val remMin = ((curProg.endTime - nowMs) / 60_000L).coerceAtLeast(1L)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = curProg.title,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Text(
+                                text = "${remMin} dk",
+                                color = SignalGold,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(0.75f)
-                                .height(2.5.dp)
+                                .fillMaxWidth(0.86f)
+                                .height(3.dp)
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(Color.White.copy(alpha = 0.22f))
                         ) {
@@ -992,9 +1094,18 @@ fun IPTVPlayerView(
                                     .background(Brush.horizontalGradient(listOf(NeonCyan, SignalGold)))
                             )
                         }
+                    } else {
+                        Text(
+                            text = "$activeDisplayNumber  ${channel.name}",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     Text(
-                        text = nextProg?.let { "Sonraki: ${it.title}" } ?: channel.groupName,
+                        text = nextProg?.let { "Sonraki: ${it.title}" } ?: "${channel.groupName} • Listeyi aç",
                         color = NeonCyan.copy(alpha = 0.90f),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1003,33 +1114,34 @@ fun IPTVPlayerView(
                     )
                 }
 
-                // CENTER SLOT: Balanced Spatial Liquid Glass Transport Dock with Play/Pause DEAD CENTER
+                // CENTER SLOT: Balanced Spatial Liquid Glass Transport Dock
                 Row(
                     modifier = Modifier
                         .liquidGlassSurface(
                             cornerRadius = 28.dp,
                             elevation = 10.dp,
-                            surfaceColor = Color(0xC90D1626),
-                            accentTint = NeonCyan.copy(alpha = 0.35f),
+                            surfaceColor = Color(0xD40D1626),
+                            accentTint = NeonCyan.copy(alpha = 0.40f),
                             borderWidth = 0.95.dp
                         )
                         .clip(RoundedCornerShape(28.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     var prevFocused by remember { mutableStateOf(false) }
                     val prevInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .testTag("player_prev_button")
-                            .size(38.dp)
+                            .minimumInteractiveComponentSize()
+                            .size(40.dp)
                             .tactilePressScale(prevInteraction, pressedScale = 0.90f)
-                            .tvFocusGlow(isFocused = prevFocused, cornerRadius = 19.dp, focusedScale = 1.10f, borderWidth = 2.dp)
+                            .tvFocusGlow(isFocused = prevFocused, cornerRadius = 20.dp, focusedScale = 1.10f, borderWidth = 2.dp)
                             .liquidGlassSurface(
-                                cornerRadius = 19.dp,
+                                cornerRadius = 20.dp,
                                 elevation = 3.dp,
-                                surfaceColor = Color(0x9919263D),
+                                surfaceColor = Color(0xA619263D),
                                 accentTint = if (prevFocused) SignalGold else null,
                                 borderWidth = 0.8.dp
                             )
@@ -1038,14 +1150,14 @@ fun IPTVPlayerView(
                             .clickable(
                                 interactionSource = prevInteraction,
                                 indication = LocalIndication.current
-                            ) { viewModel.selectPreviousChannel() },
+                            ) { triggerQuickZap(next = false, revealOsd = true) },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SkipPrevious,
                             contentDescription = "Önceki Kanal",
                             tint = if (prevFocused) SignalGold else Color.White,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
 
@@ -1055,13 +1167,13 @@ fun IPTVPlayerView(
                         modifier = Modifier
                             .testTag("player_play_pause_button")
                             .focusRequester(playPauseFocusRequester)
-                            .size(46.dp)
+                            .size(48.dp)
                             .tactilePressScale(playInteraction, pressedScale = 0.90f)
-                            .tvFocusGlow(isFocused = playFocused, cornerRadius = 23.dp, focusedScale = 1.10f, borderWidth = 2.2.dp)
+                            .tvFocusGlow(isFocused = playFocused, cornerRadius = 24.dp, focusedScale = 1.10f, borderWidth = 2.2.dp)
                             .liquidGlassSurface(
-                                cornerRadius = 23.dp,
+                                cornerRadius = 24.dp,
                                 elevation = 7.dp,
-                                surfaceColor = NeonCyan.copy(alpha = 0.88f),
+                                surfaceColor = NeonCyan.copy(alpha = 0.92f),
                                 accentTint = Color.White,
                                 borderWidth = 1.dp
                             )
@@ -1070,14 +1182,17 @@ fun IPTVPlayerView(
                             .clickable(
                                 interactionSource = playInteraction,
                                 indication = LocalIndication.current
-                            ) { viewModel.togglePlayPause() },
+                            ) {
+                                osdInteractionNonce++
+                                viewModel.togglePlayPause()
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (isPlaying) "Duraklat" else "Oynat",
                             tint = Color(0xFF040810),
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(23.dp)
                         )
                     }
 
@@ -1086,13 +1201,14 @@ fun IPTVPlayerView(
                     Box(
                         modifier = Modifier
                             .testTag("player_next_button")
-                            .size(38.dp)
+                            .minimumInteractiveComponentSize()
+                            .size(40.dp)
                             .tactilePressScale(nextInteraction, pressedScale = 0.90f)
-                            .tvFocusGlow(isFocused = nextFocused, cornerRadius = 19.dp, focusedScale = 1.10f, borderWidth = 2.dp)
+                            .tvFocusGlow(isFocused = nextFocused, cornerRadius = 20.dp, focusedScale = 1.10f, borderWidth = 2.dp)
                             .liquidGlassSurface(
-                                cornerRadius = 19.dp,
+                                cornerRadius = 20.dp,
                                 elevation = 3.dp,
-                                surfaceColor = Color(0x9919263D),
+                                surfaceColor = Color(0xA619263D),
                                 accentTint = if (nextFocused) SignalGold else null,
                                 borderWidth = 0.8.dp
                             )
@@ -1101,61 +1217,194 @@ fun IPTVPlayerView(
                             .clickable(
                                 interactionSource = nextInteraction,
                                 indication = LocalIndication.current
-                            ) { viewModel.selectNextChannel() },
+                            ) { triggerQuickZap(next = true, revealOsd = true) },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SkipNext,
                             contentDescription = "Sonraki Kanal",
                             tint = if (nextFocused) SignalGold else Color.White,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
 
-                // RIGHT SLOT: Balanced telemetry + active Sleep Timer countdown pill
+                // RIGHT SLOT: Quick controls (Backup Source, Aspect Ratio, Mute, Channels) + Sleep Timer & Resolution
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .padding(start = 10.dp),
                     horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    sleepTimerRemainingSecs?.let { secs ->
-                        Row(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (streamUrls.size > 1) {
+                            Box(
+                                modifier = Modifier
+                                    .testTag("player_bottom_source_chip")
+                                    .minimumInteractiveComponentSize()
+                                    .height(30.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(SignalGold.copy(alpha = 0.18f))
+                                    .border(0.75.dp, SignalGold.copy(alpha = 0.60f), RoundedCornerShape(9.dp))
+                                    .clickable {
+                                        osdInteractionNonce++
+                                        openSheet(PlayerSideSheet.SOURCES)
+                                    }
+                                    .padding(horizontal = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Layers,
+                                        contentDescription = "Yedek Kaynak",
+                                        tint = SignalGold,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = "${currentSourceIndex + 1}/${streamUrls.size}",
+                                        color = SignalGold,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
+
+                        var bottomAspectFocused by remember { mutableStateOf(false) }
+                        Box(
                             modifier = Modifier
-                                .testTag("player_sleep_timer_badge")
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(SignalGold.copy(alpha = 0.20f))
-                                .border(0.7.dp, SignalGold.copy(alpha = 0.6f), RoundedCornerShape(7.dp))
-                                .clickable { viewModel.setSleepTimer(0) }
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                .testTag("player_bottom_aspect_button")
+                                .minimumInteractiveComponentSize()
+                                .size(32.dp)
+                                .tvFocusGlow(isFocused = bottomAspectFocused, cornerRadius = 16.dp, focusedScale = 1.1f, borderWidth = 1.6.dp)
+                                .liquidGlassSurface(
+                                    cornerRadius = 16.dp,
+                                    elevation = 2.dp,
+                                    surfaceColor = Color(0xA6121C2E),
+                                    accentTint = if (aspectRatioMode == 0) NeonCyan.copy(alpha = 0.4f) else null,
+                                    borderWidth = 0.75.dp
+                                )
+                                .clip(CircleShape)
+                                .onFocusChanged { bottomAspectFocused = it.isFocused }
+                                .clickable {
+                                    osdInteractionNonce++
+                                    viewModel.cycleAspectRatio()
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Bedtime,
-                                contentDescription = "Uyku Zamanlayıcısı",
-                                tint = SignalGold,
-                                modifier = Modifier.size(11.dp)
+                                imageVector = Icons.Rounded.AspectRatio,
+                                contentDescription = "Ekran Boyutu",
+                                tint = if (aspectRatioMode == 0) NeonCyan else Color.White,
+                                modifier = Modifier.size(16.dp)
                             )
-                            Text(
-                                text = String.format("%02d:%02d", secs / 60, secs % 60),
-                                color = SignalGold,
-                                fontSize = 9.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.ExtraBold
+                        }
+
+                        var bottomMuteFocused by remember { mutableStateOf(false) }
+                        Box(
+                            modifier = Modifier
+                                .testTag("player_bottom_mute_button")
+                                .minimumInteractiveComponentSize()
+                                .size(32.dp)
+                                .tvFocusGlow(isFocused = bottomMuteFocused, cornerRadius = 16.dp, focusedScale = 1.1f, borderWidth = 1.6.dp)
+                                .liquidGlassSurface(
+                                    cornerRadius = 16.dp,
+                                    elevation = 2.dp,
+                                    surfaceColor = Color(0xA6121C2E),
+                                    accentTint = if (playerController.isMuted) RoseLive.copy(alpha = 0.45f) else null,
+                                    borderWidth = 0.75.dp
+                                )
+                                .clip(CircleShape)
+                                .onFocusChanged { bottomMuteFocused = it.isFocused }
+                                .clickable {
+                                    osdInteractionNonce++
+                                    playerController.setMuted(!playerController.isMuted)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (playerController.isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = if (playerController.isMuted) "Sesi Aç" else "Sessize Al",
+                                tint = if (playerController.isMuted) RoseLive else Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+
+                        var bottomChannelsFocused by remember { mutableStateOf(false) }
+                        Box(
+                            modifier = Modifier
+                                .testTag("player_bottom_channels_button")
+                                .minimumInteractiveComponentSize()
+                                .size(32.dp)
+                                .tvFocusGlow(isFocused = bottomChannelsFocused, cornerRadius = 16.dp, focusedScale = 1.1f, borderWidth = 1.6.dp)
+                                .liquidGlassSurface(
+                                    cornerRadius = 16.dp,
+                                    elevation = 2.dp,
+                                    surfaceColor = Color(0xA6121C2E),
+                                    accentTint = NeonCyan.copy(alpha = 0.35f),
+                                    borderWidth = 0.75.dp
+                                )
+                                .clip(CircleShape)
+                                .onFocusChanged { bottomChannelsFocused = it.isFocused }
+                                .clickable { openSheet(PlayerSideSheet.CHANNELS) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                                contentDescription = "Kanal Listesi",
+                                tint = NeonCyan,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
-                    if (realResolution.isNotBlank()) {
-                        Text(
-                            text = realResolution,
-                            color = NeonCyan.copy(alpha = 0.85f),
-                            fontSize = 9.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
-                        )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        sleepTimerRemainingSecs?.let { secs ->
+                            Row(
+                                modifier = Modifier
+                                    .testTag("player_sleep_timer_badge")
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(SignalGold.copy(alpha = 0.20f))
+                                    .border(0.7.dp, SignalGold.copy(alpha = 0.6f), RoundedCornerShape(7.dp))
+                                    .clickable { viewModel.setSleepTimer(0) }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Bedtime,
+                                    contentDescription = "Uyku Zamanlayıcısı",
+                                    tint = SignalGold,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                    text = String.format("%02d:%02d", secs / 60, secs % 60),
+                                    color = SignalGold,
+                                    fontSize = 9.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                        if (realResolution.isNotBlank()) {
+                            Text(
+                                text = realResolution,
+                                color = NeonCyan.copy(alpha = 0.85f),
+                                fontSize = 9.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -1217,6 +1466,49 @@ fun IPTVPlayerView(
                         )
                     }
                 }
+            }
+        }
+
+        // LAYER 3C: Transient Channel Zap HUD (Swipe / D-pad Left-Right Feedback)
+        AnimatedVisibility(
+            visible = zapHudDirection != null && !isInPipMode,
+            enter = fadeIn(tween(90)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 62.dp)
+                .zIndex(3.6f)
+        ) {
+            Row(
+                modifier = Modifier
+                    .testTag("player_zap_hud")
+                    .liquidGlassSurface(
+                        cornerRadius = 18.dp,
+                        elevation = 8.dp,
+                        surfaceColor = Color(0xD90A1220),
+                        accentTint = SignalGold,
+                        borderWidth = 0.95.dp
+                    )
+                    .clip(RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SwapHoriz,
+                    contentDescription = zapHudDirection ?: "Kanal Geçişi",
+                    tint = SignalGold,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "${zapHudDirection ?: ""} • $activeDisplayNumber ${channel.name}",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 

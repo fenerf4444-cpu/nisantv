@@ -15,7 +15,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.Constraints
+import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
@@ -23,6 +25,10 @@ import androidx.work.WorkManager
 import com.example.data.*
 import com.example.utils.PinHasher
 import com.example.utils.PlaybackTelemetryEvent
+import com.example.utils.ProgramReminderWorker
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -161,13 +167,15 @@ object ChannelSmartSorter {
             rawId == "trtspor.tr" || combined.contains("trt spor") && !combined.contains("yildiz") && !combined.contains("2") -> 60
             rawId.startsWith("aspor") || combined.contains("a spor") -> 61
             rawId.startsWith("trtspor2") || combined.contains("trt spor yildiz") || combined.contains("trt spor 2") -> 62
-            rawId.startsWith("htspor") || combined.contains("ht spor") -> 63
-            combined.contains("bein sports haber") -> 64
-            combined.contains("tivibu spor") -> 65
-            rawId.startsWith("sportstv") || combined.contains("sports tv") -> 66
-            rawId.startsWith("fbtv") || combined.contains("fenerbahce") -> 67
-            combined.contains("galatasaray") || combined.contains("gs tv") -> 68
-            rawId.startsWith("tjktv") || combined.contains("tjk tv") -> 69
+            rawId.startsWith("tv85") || combined.contains("tv8,5") || combined.contains("tv8.5") || combined.contains("tv 8.5") -> 63
+            rawId.startsWith("htspor") || combined.contains("ht spor") -> 64
+            rawId.startsWith("fbtv") || combined.contains("fenerbahce") || combined.contains("fb tv") -> 65
+            combined.contains("ekol sport") -> 66
+            combined.contains("bein sports haber") -> 67
+            combined.contains("tivibu spor") -> 68
+            rawId.startsWith("sportstv") || combined.contains("sports tv") -> 69
+            combined.contains("galatasaray") || combined.contains("gs tv") -> 70
+            rawId.startsWith("tjktv") || combined.contains("tjk tv") -> 71
 
             // 4. Türkiye En Çok İzlenen Tematik / Belgesel Kanalları
             rawId.startsWith("trtbelgesel") || combined.contains("trt belgesel") -> 80
@@ -449,6 +457,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val customM3uUrl: StateFlow<String> = settingsManager.customM3uUrl.stateIn(
         viewModelScope, SharingStarted.Eagerly, ""
     )
+    private val _customM3uSources = MutableStateFlow<List<CustomM3uSource>>(emptyList())
+    val customM3uSources: StateFlow<List<CustomM3uSource>> = _customM3uSources.asStateFlow()
+    @Volatile private var customM3uSourcesMutatedInSession = false
+
+    private val _disabledSourceIds = MutableStateFlow<Set<String>>(emptySet())
+    val disabledSourceIds: StateFlow<Set<String>> = _disabledSourceIds.asStateFlow()
+    @Volatile private var disabledSourceIdsMutatedInSession = false
+
+    private val _programReminders = MutableStateFlow<List<ProgramReminder>>(emptyList())
+    val programReminders: StateFlow<List<ProgramReminder>> = _programReminders.asStateFlow()
+    @Volatile private var programRemindersMutatedInSession = false
+
+    val availableBuiltInSources: List<PlaylistSourceSpec> by lazy {
+        repository.getCatalogSourceSpecs(includeInternational = true)
+    }
+
     private val _customChannelOrder = MutableStateFlow<List<String>>(emptyList())
     val customChannelOrder: StateFlow<List<String>> = _customChannelOrder.asStateFlow()
 
@@ -618,6 +642,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch(vmErrorHandler) {
+            settingsManager.customM3uSources.collect {
+                if (!customM3uSourcesMutatedInSession) _customM3uSources.value = it
+            }
+        }
+        viewModelScope.launch(vmErrorHandler) {
+            settingsManager.disabledSourceIds.collect {
+                if (!disabledSourceIdsMutatedInSession) _disabledSourceIds.value = it
+            }
+        }
+        viewModelScope.launch(vmErrorHandler) {
+            settingsManager.programReminders.collect {
+                if (!programRemindersMutatedInSession) _programReminders.value = it
+            }
+        }
+        viewModelScope.launch(vmErrorHandler) {
             settingsManager.channelBrowseMode.collect { storedMode ->
                 val resolved = ChannelBrowseMode.fromStored(storedMode)
                 if (_channelBrowseMode.value != resolved) {
@@ -769,6 +808,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun syncLiveSourcesInBackground() {
+        if (skipBackgroundStartupForTests) return
         if (_isSyncingSources.value) return
         if (!skipBackgroundStartupForTests && !_isNetworkOnline.value && !checkCurrentNetworkOnline()) {
             _isNetworkOnline.value = false
@@ -781,9 +821,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (_isSyncingSources.value) return@withLock
                 _isSyncingSources.value = true
                 try {
+                    val enabledCustomSpecs = _customM3uSources.value
+                        .filter { it.isEnabled }
+                        .mapIndexed { idx, src ->
+                            PlaylistSourceSpec(
+                                name = src.name,
+                                url = src.url,
+                                priority = 0,
+                                isGlobalPool = false,
+                                reliability = 0.96f,
+                                sourceId = src.id.ifBlank { "custom_m3u_$idx" }
+                            )
+                        }
                     val result = repository.syncLivePlaylists(
                         includeInternational = isInternationalEnabled.value,
-                        customM3uUrl = customM3uUrl.value
+                        customM3uUrl = customM3uUrl.value,
+                        customM3uSources = enabledCustomSpecs,
+                        disabledSourceIds = _disabledSourceIds.value
                     )
                     result.onSuccess { merged ->
                         if (merged.activeSourceCount > 0) {
@@ -965,6 +1019,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         _selectedChannel.value = optimizedChannel
         isPlayerPlaying = true
+        sessionWatchCounts[optimizedChannel.id] = (sessionWatchCounts[optimizedChannel.id] ?: 0) + 1
+        if (optimizedChannel.groupName.equals("Spor", ignoreCase = true)) {
+            categoryCache.keys.removeAll { it.tab == SmartCategoryTab.SPOR }
+        }
         viewModelScope.launch(Dispatchers.IO + vmErrorHandler) {
             if (!skipBackgroundStartupForTests) {
                 val ordered = withContext(Dispatchers.Default) {
@@ -1043,6 +1101,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     private val categoryCache = ConcurrentHashMap<CategoryCacheKey, List<Channel>>(24)
+    private val sessionWatchCounts = ConcurrentHashMap<String, Int>(64)
 
     private fun applyCustomChannelOrder(sorted: List<Channel>, customOrder: List<String>): List<Channel> {
         if (customOrder.isEmpty() || sorted.size <= 1) return sorted
@@ -1107,7 +1166,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 (!hideDead || !ChannelStreamStatus.isDeadForFilter(ch.streamStatus)) && (showAdult || ch.groupName != "Yetişkin")
             }
         val smartSorted = ChannelSmartSorter.sort(filtered, healthMap)
-        val sorted = applyCustomChannelOrder(smartSorted, customOrder)
+        val tabSorted = if (tab == SmartCategoryTab.SPOR && smartSorted.size > 1) {
+            val recentRank = HashMap<String, Int>(recents.size * 2)
+            recents.forEachIndexed { i, r -> recentRank.putIfAbsent(r.id, i) }
+            smartSorted.sortedWith(
+                compareByDescending<Channel> { sessionWatchCounts[it.id] ?: 0 }
+                    .thenBy { recentRank[it.id] ?: Int.MAX_VALUE }
+            )
+        } else {
+            smartSorted
+        }
+        val sorted = applyCustomChannelOrder(tabSorted, customOrder)
         if (categoryCache.size > 32) categoryCache.clear()
         categoryCache[cacheKey] = sorted
         return sorted
@@ -1132,6 +1201,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val moved = currentCatIds.removeAt(idx)
         currentCatIds.add(targetIdx, moved)
+
+        val currentGlobal = _customChannelOrder.value
+        val smartAllIds = ChannelSmartSorter.sort(
+            allChannels.value.distinctBy { it.id },
+            streamHealthMap.value
+        ).map { it.id }
+        val baseOrder = (currentGlobal + smartAllIds + currentCatIds).distinct().toMutableList()
+
+        val catIdSet = currentCatIds.toHashSet()
+        val slotIndices = baseOrder.indices.filter { baseOrder[it] in catIdSet }
+        if (slotIndices.size == currentCatIds.size) {
+            slotIndices.forEachIndexed { pos, globalSlot ->
+                baseOrder[globalSlot] = currentCatIds[pos]
+            }
+        } else {
+            val remaining = baseOrder.filter { it !in catIdSet }
+            baseOrder.clear()
+            baseOrder.addAll(currentCatIds)
+            baseOrder.addAll(remaining)
+        }
+
+        val finalOrder = baseOrder.distinct()
+        _customChannelOrder.value = finalOrder
+        categoryCache.clear()
+        viewModelScope.launch(Dispatchers.IO + vmErrorHandler) {
+            settingsManager.setCustomChannelOrder(finalOrder)
+        }
+        return true
+    }
+
+    /**
+     * Reorders a channel directly to [targetIndex] within [tab] (used by touch long-press drag-and-drop).
+     */
+    fun reorderChannelToPosition(
+        channelId: String,
+        tab: SmartCategoryTab = _activeCategoryTab.value,
+        targetIndex: Int
+    ): Boolean {
+        val currentCatIds = getChannelsForCategory(tab).map { it.id }.toMutableList()
+        val fromIdx = currentCatIds.indexOf(channelId)
+        if (fromIdx < 0 || currentCatIds.size <= 1) return false
+        val clampedTo = targetIndex.coerceIn(0, currentCatIds.lastIndex)
+        if (clampedTo == fromIdx) return false
+
+        val moved = currentCatIds.removeAt(fromIdx)
+        currentCatIds.add(clampedTo, moved)
 
         val currentGlobal = _customChannelOrder.value
         val smartAllIds = ChannelSmartSorter.sort(
@@ -1592,6 +1707,263 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         return true
+    }
+
+    fun addCustomM3uSource(name: String, rawUrl: String): Boolean {
+        val cleanUrl = UrlSecurityValidator.preferHttps(rawUrl.trim())
+        if (cleanUrl.isBlank() || !UrlSecurityValidator.isSafePlaylistUrl(cleanUrl)) {
+            return false
+        }
+        val current = _customM3uSources.value
+        val cleanName = name.trim().ifBlank { "Özel Liste #${current.size + 1}" }
+        val newId = "user_m3u_${UUID.randomUUID().toString().take(8)}"
+        val updated = (current.filterNot { it.url.equals(cleanUrl, ignoreCase = true) } +
+            CustomM3uSource(id = newId, name = cleanName, url = cleanUrl, isEnabled = true))
+        customM3uSourcesMutatedInSession = true
+        _customM3uSources.value = updated
+        viewModelScope.launch {
+            settingsManager.setCustomM3uSources(updated)
+            syncLiveSourcesInBackground()
+        }
+        return true
+    }
+
+    fun toggleCustomM3uSource(sourceId: String, enabled: Boolean) {
+        val updated = _customM3uSources.value.map {
+            if (it.id == sourceId) it.copy(isEnabled = enabled) else it
+        }
+        customM3uSourcesMutatedInSession = true
+        _customM3uSources.value = updated
+        viewModelScope.launch {
+            settingsManager.setCustomM3uSources(updated)
+            syncLiveSourcesInBackground()
+        }
+    }
+
+    fun removeCustomM3uSource(sourceId: String) {
+        val updated = _customM3uSources.value.filterNot { it.id == sourceId }
+        customM3uSourcesMutatedInSession = true
+        _customM3uSources.value = updated
+        viewModelScope.launch {
+            settingsManager.setCustomM3uSources(updated)
+            syncLiveSourcesInBackground()
+        }
+    }
+
+    fun toggleBuiltInSourceEnabled(sourceId: String, enabled: Boolean) {
+        val updated = if (enabled) {
+            _disabledSourceIds.value - sourceId
+        } else {
+            _disabledSourceIds.value + sourceId
+        }
+        disabledSourceIdsMutatedInSession = true
+        _disabledSourceIds.value = updated
+        viewModelScope.launch {
+            settingsManager.setDisabledSourceIds(updated)
+            syncLiveSourcesInBackground()
+        }
+    }
+
+    suspend fun importLocalM3uContent(sourceName: String, content: String): Int {
+        val count = repository.importLocalM3uContent(sourceName, content)
+        if (count > 0) {
+            categoryCache.clear()
+        }
+        return count
+    }
+
+    fun isReminderSet(channelId: String, startTimeMs: Long): Boolean {
+        val id = "${channelId}_$startTimeMs"
+        return _programReminders.value.any { it.id == id }
+    }
+
+    fun toggleProgramReminder(channel: Channel, program: EpgProgram): Boolean {
+        val id = "${channel.id}_${program.startTime}"
+        val existing = _programReminders.value.firstOrNull { it.id == id }
+        val workName = "epg_reminder_$id"
+        return if (existing != null) {
+            val updated = _programReminders.value.filterNot { it.id == id }
+            programRemindersMutatedInSession = true
+            _programReminders.value = updated
+            runCatching { WorkManager.getInstance(getApplication()).cancelUniqueWork(workName) }
+            viewModelScope.launch { settingsManager.setProgramReminders(updated) }
+            false
+        } else {
+            val rem = ProgramReminder(
+                id = id,
+                channelId = channel.id,
+                channelName = channel.name,
+                title = program.title,
+                startTimeMs = program.startTime,
+                endTimeMs = program.endTime
+            )
+            val updated = (_programReminders.value.filterNot { it.id == id } + rem)
+                .sortedBy { it.startTimeMs }
+                .take(50)
+            programRemindersMutatedInSession = true
+            _programReminders.value = updated
+            val triggerAtMs = (program.startTime - 2 * 60_000L).coerceAtLeast(System.currentTimeMillis() + 5_000L)
+            val delayMs = (triggerAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
+            runCatching {
+                val req = OneTimeWorkRequestBuilder<ProgramReminderWorker>()
+                    .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                    .setInputData(
+                        Data.Builder()
+                            .putString(ProgramReminderWorker.KEY_REMINDER_ID, id)
+                            .putString(ProgramReminderWorker.KEY_CHANNEL_ID, channel.id)
+                            .putString(ProgramReminderWorker.KEY_CHANNEL_NAME, channel.name)
+                            .putString(ProgramReminderWorker.KEY_PROGRAM_TITLE, program.title)
+                            .build()
+                    )
+                    .build()
+                WorkManager.getInstance(getApplication())
+                    .enqueueUniqueWork(workName, ExistingWorkPolicy.REPLACE, req)
+            }
+            viewModelScope.launch { settingsManager.setProgramReminders(updated) }
+            true
+        }
+    }
+
+    fun exportBackupJson(): String {
+        val root = JSONObject()
+        root.put("version", 1)
+        root.put("exportedAt", System.currentTimeMillis())
+        root.put("darkMode", isDarkMode.value)
+        root.put("uiDesignStyle", uiDesignStyle.value.name)
+        root.put("channelBrowseMode", _channelBrowseMode.value.name)
+        root.put("audioVolumePercent", audioVolumePercent.value)
+        root.put("audioProfile", audioProfile.value)
+        root.put("bufferProfile", bufferProfile.value)
+        root.put("aspectRatio", aspectRatio.value)
+        root.put("internationalEnabled", isInternationalEnabled.value)
+        root.put("vodEnabled", isVodEnabled.value)
+        root.put("hideDeadFeeds", isHideDeadFeedsEnabled.value)
+        root.put("dataSaver", isDataSaverEnabled.value)
+        root.put("customM3uUrl", customM3uUrl.value)
+
+        val favArr = JSONArray()
+        allChannels.value.filter { it.isFavorite }.forEach { favArr.put(it.id) }
+        root.put("favorites", favArr)
+
+        val orderArr = JSONArray()
+        _customChannelOrder.value.forEach { orderArr.put(it) }
+        root.put("customChannelOrder", orderArr)
+
+        val disabledArr = JSONArray()
+        _disabledSourceIds.value.sorted().forEach { disabledArr.put(it) }
+        root.put("disabledSourceIds", disabledArr)
+
+        val customArr = JSONArray()
+        _customM3uSources.value.forEach { src ->
+            customArr.put(
+                JSONObject().apply {
+                    put("id", src.id)
+                    put("name", src.name)
+                    put("url", src.url)
+                    put("enabled", src.isEnabled)
+                }
+            )
+        }
+        root.put("customM3uSources", customArr)
+        return root.toString(2)
+    }
+
+    fun importBackupJson(rawJson: String): Boolean {
+        return try {
+            val root = JSONObject(rawJson)
+            val favs = buildSet {
+                val arr = root.optJSONArray("favorites")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        arr.optString(i).takeIf { it.isNotBlank() }?.let { add(it) }
+                    }
+                }
+            }
+            val order = buildList {
+                val arr = root.optJSONArray("customChannelOrder")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        arr.optString(i).takeIf { it.isNotBlank() }?.let { add(it) }
+                    }
+                }
+            }
+            val disabled = buildSet {
+                val arr = root.optJSONArray("disabledSourceIds")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        arr.optString(i).takeIf { it.isNotBlank() }?.let { add(it) }
+                    }
+                }
+            }
+            val customList = buildList {
+                val arr = root.optJSONArray("customM3uSources")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val url = UrlSecurityValidator.preferHttps(obj.optString("url", "").trim())
+                        if (url.isNotBlank() && UrlSecurityValidator.isSafePlaylistUrl(url)) {
+                            add(
+                                CustomM3uSource(
+                                    id = obj.optString("id", "user_m3u_$i").ifBlank { "user_m3u_$i" },
+                                    name = obj.optString("name", "Özel Liste #${i + 1}"),
+                                    url = url,
+                                    isEnabled = obj.optBoolean("enabled", true)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            _customChannelOrder.value = order
+            disabledSourceIdsMutatedInSession = true
+            customM3uSourcesMutatedInSession = true
+            _disabledSourceIds.value = disabled
+            _customM3uSources.value = customList
+            categoryCache.clear()
+
+            viewModelScope.launch {
+                if (root.has("darkMode")) settingsManager.setDarkMode(root.optBoolean("darkMode", true))
+                if (root.has("uiDesignStyle")) {
+                    settingsManager.setUiDesignStyle(UiDesignStyle.fromStored(root.optString("uiDesignStyle")))
+                }
+                if (root.has("channelBrowseMode")) {
+                    val mode = ChannelBrowseMode.entries.firstOrNull {
+                        it.name.equals(root.optString("channelBrowseMode"), ignoreCase = true)
+                    } ?: ChannelBrowseMode.UYDU
+                    _channelBrowseMode.value = mode
+                    settingsManager.setChannelBrowseMode(mode.name)
+                }
+                if (root.has("audioVolumePercent")) settingsManager.setAudioVolumePercent(root.optInt("audioVolumePercent", 100))
+                if (root.has("audioProfile")) settingsManager.setAudioProfile(root.optString("audioProfile", "Standart"))
+                if (root.has("bufferProfile")) settingsManager.setBufferProfile(root.optString("bufferProfile", "Dengeli"))
+                if (root.has("aspectRatio")) settingsManager.setAspectRatio(root.optInt("aspectRatio", 0))
+                if (root.has("internationalEnabled")) settingsManager.setInternationalEnabled(root.optBoolean("internationalEnabled", false))
+                if (root.has("vodEnabled")) settingsManager.setVodEnabled(root.optBoolean("vodEnabled", true))
+                if (root.has("hideDeadFeeds")) settingsManager.setHideDeadFeeds(root.optBoolean("hideDeadFeeds", false))
+                if (root.has("dataSaver")) settingsManager.setDataSaver(root.optBoolean("dataSaver", false))
+                if (root.has("customM3uUrl")) {
+                    val legacy = UrlSecurityValidator.preferHttps(root.optString("customM3uUrl", "").trim())
+                    if (legacy.isEmpty() || UrlSecurityValidator.isSafePlaylistUrl(legacy)) {
+                        settingsManager.setCustomM3uUrl(legacy)
+                    }
+                }
+                settingsManager.setCustomChannelOrder(order)
+                settingsManager.setDisabledSourceIds(disabled)
+                settingsManager.setCustomM3uSources(customList)
+                if (favs.isNotEmpty()) {
+                    allChannels.value.forEach { ch ->
+                        val want = favs.contains(ch.id)
+                        if (ch.isFavorite != want) {
+                            repository.updateFavorite(ch.id, want)
+                        }
+                    }
+                }
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun clearWatchHistory() {

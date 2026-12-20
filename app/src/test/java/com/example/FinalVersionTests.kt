@@ -262,6 +262,10 @@ class FinalVersionUiTests {
             composeRule.onNodeWithTag("reset_defaults_confirm_dialog").assertIsDisplayed()
             composeRule.onNodeWithTag("reset_defaults_confirm_button").performClick()
             composeRule.waitForIdle()
+            composeRule.waitUntil(timeoutMillis = 3000) {
+                ShadowLooper.idleMainLooper()
+                viewModel.isDarkMode.value && viewModel.audioVolumePercent.value == 100
+            }
 
             assertTrue(viewModel.isDarkMode.value)
             assertEquals(100, viewModel.audioVolumePercent.value)
@@ -365,4 +369,200 @@ class FinalVersionInfraTests {
             ShadowLooper.idleMainLooper()
         }
     }
+
+    @Test
+    fun `famelack data JSON and channels M3U ingest Turkey first and filter YouTube links`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val port = server.address.port
+
+        val trJson = """
+            [
+              {
+                "nanoid": "fame_tr_1",
+                "name": "Famelack Haber TR",
+                "category": "News",
+                "iptv_urls": ["https://cdn.example/famelack_haber_tr.m3u8"],
+                "youtube_urls": ["https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
+              },
+              {
+                "nanoid": "fame_yt_only",
+                "name": "Famelack YT Only",
+                "youtube_urls": ["https://youtu.be/abc123"]
+              }
+            ]
+        """.trimIndent().toByteArray()
+
+        val allJson = """
+            [
+              {
+                "nanoid": "fame_de_1",
+                "name": "Famelack Berlin TV",
+                "country": "DE",
+                "stream_urls": ["https://cdn.example/famelack_de.m3u8"]
+              }
+            ]
+        """.trimIndent().toByteArray()
+
+        val trM3u = """
+            #EXTM3U
+            #EXTINF:-1 tvg-id="FamelackM3u.tr" group-title="Belgesel",Famelack Belgesel TR
+            https://cdn.example/famelack_m3u_tr.m3u8
+        """.trimIndent().toByteArray()
+
+        val allM3u = """
+            #EXTM3U
+            #EXTINF:-1 tvg-id="FamelackWorld.gb" group-title="World",Famelack London TV
+            https://cdn.example/famelack_london.m3u8
+        """.trimIndent().toByteArray()
+
+        server.createContext("/tv/countries/tr.json") { ex ->
+            ex.sendResponseHeaders(200, trJson.size.toLong())
+            ex.responseBody.use { it.write(trJson) }
+        }
+        server.createContext("/tv/categories/all.json") { ex ->
+            ex.sendResponseHeaders(200, allJson.size.toLong())
+            ex.responseBody.use { it.write(allJson) }
+        }
+        server.createContext("/m3u/tr.m3u") { ex ->
+            ex.sendResponseHeaders(200, trM3u.size.toLong())
+            ex.responseBody.use { it.write(trM3u) }
+        }
+        server.createContext("/m3u/all.m3u") { ex ->
+            ex.sendResponseHeaders(200, allM3u.size.toLong())
+            ex.responseBody.use { it.write(allM3u) }
+        }
+        server.start()
+
+        try {
+            val isolatedClient = OkHttpClient.Builder()
+                .connectTimeout(1, TimeUnit.SECONDS)
+                .readTimeout(1, TimeUnit.SECONDS)
+                .addInterceptor { chain ->
+                    val req = chain.request()
+                    if (req.url.host == "127.0.0.1") {
+                        chain.proceed(req)
+                    } else {
+                        Response.Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(404)
+                            .message("Isolated test")
+                            .body("".toResponseBody(null))
+                            .build()
+                    }
+                }
+                .build()
+
+            val manager = PlaylistSourceManager(
+                context = context,
+                sourceCacheDao = db.sourceCacheDao(),
+                streamHealthDao = db.streamHealthDao(),
+                customClient = isolatedClient,
+                famelackDataBaseUrl = "http://127.0.0.1:$port/tv",
+                famelackM3uBaseUrl = "http://127.0.0.1:$port/m3u"
+            )
+
+            val trOnly = manager.fetchAndMergeAllSources(includeInternational = false)
+            assertTrue(trOnly.channels.any { it.name == "Famelack Haber TR" && it.country == "TR" })
+            assertTrue(trOnly.channels.any { it.name == "Famelack Belgesel TR" && it.country == "TR" })
+            assertFalse(trOnly.channels.any { it.name == "Famelack YT Only" })
+            assertFalse(trOnly.channels.any { it.name == "Famelack Berlin TV" })
+            assertTrue(trOnly.syncHistoryEntries.any { it.sourceId == "famelack_data_tr_json" && it.succeeded })
+            assertTrue(trOnly.syncHistoryEntries.any { it.sourceId == "famelack_m3u_tr" && it.succeeded })
+
+            val withIntl = manager.fetchAndMergeAllSources(includeInternational = true)
+            assertTrue(withIntl.channels.any { it.name == "Famelack Haber TR" })
+            assertTrue(withIntl.channels.any { it.name == "Famelack Berlin TV" })
+            assertTrue(withIntl.channels.any { it.name == "Famelack London TV" })
+        } finally {
+            server.stop(0)
+            db.close()
+            ShadowLooper.idleMainLooper()
+        }
+    }
+
+    @Test
+    fun `bundled famelack tr json parses nested streams filters youtube and rehbertv defects`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val manager = PlaylistSourceManager(
+                context = context,
+                sourceCacheDao = db.sourceCacheDao(),
+                streamHealthDao = db.streamHealthDao()
+            )
+            val parsed = context.assets.open("famelack_tr.json").use { input ->
+                manager.parseBundledFamelackTrJson(input)
+            }
+            assertTrue("Expected >100 live TR streams from famelack_tr.json, got ${parsed.size}", parsed.size > 100)
+            assertFalse(
+                "YouTube embeds must never be parsed as native streams",
+                parsed.any { ch ->
+                    val all = ch.url + "|" + ch.backupUrls
+                    all.contains("youtube-nocookie", ignoreCase = true) ||
+                        all.contains("youtu.be", ignoreCase = true) ||
+                        all.contains("youtube.com", ignoreCase = true)
+                }
+            )
+            parsed.filter {
+                val lower = it.name.lowercase(java.util.Locale.ROOT)
+                lower.contains("a haber") || lower.contains("a spor")
+            }.forEach { ch ->
+                val all = (ch.url + "|" + ch.backupUrls).lowercase(java.util.Locale.ROOT)
+                assertFalse("${ch.name} must not receive misassigned /rehbertv/ stream", all.contains("/rehbertv/"))
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `http 5xx classifies as permanent source for immediate failover and spor ranks watched first`() {
+        val policy = com.example.utils.SmartFailoverPolicy()
+        listOf(500, 502, 503, 504).forEach { status ->
+            assertEquals(
+                "HTTP $status should fail over immediately",
+                com.example.utils.FailoverErrorClass.PERMANENT_SOURCE,
+                policy.classifyPlaybackErrorCode(
+                    errorCode = androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                    httpStatus = status
+                )
+            )
+        }
+
+        MainViewModel.skipBackgroundStartupForTests = true
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = MainViewModel(app)
+        try {
+            ShadowLooper.idleMainLooper()
+            val initialSpor = vm.getChannelsForCategory(SmartCategoryTab.SPOR)
+            assertTrue("Expected SPOR channels", initialSpor.size >= 3)
+            val third = initialSpor[2]
+            vm.selectChannel(third)
+            vm.selectChannel(third)
+            ShadowLooper.idleMainLooper()
+
+            val afterWatch = vm.getChannelsForCategory(SmartCategoryTab.SPOR)
+            assertEquals("Most-watched sports channel should float to top", third.id, afterWatch.first().id)
+
+            // Drag-reordering persists explicit custom order over watch-count sort
+            val targetSecond = afterWatch[1]
+            vm.reorderChannelToPosition(targetSecond.id, SmartCategoryTab.SPOR, 0)
+            ShadowLooper.idleMainLooper()
+            val reordered = vm.getChannelsForCategory(SmartCategoryTab.SPOR)
+            assertEquals(targetSecond.id, reordered.first().id)
+        } finally {
+            vm.clearForTests()
+            MainViewModel.skipBackgroundStartupForTests = false
+            ShadowLooper.idleMainLooper()
+        }
+    }
 }
+

@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.PictureInPictureParams
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -29,6 +30,7 @@ import com.example.data.Channel
 import com.example.ui.*
 import com.example.ui.theme.MyApplicationTheme
 import com.example.utils.LogoImageLoader
+import com.example.utils.ProgramReminderWorker
 import com.example.utils.SharedPlayerController
 
 sealed interface Screen {
@@ -43,6 +45,16 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     private var canAutoEnterPip: Boolean = false
     private val inPipState = mutableStateOf(false)
+    private val pendingReminderChannelId = mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val reminderChId = intent.getStringExtra(ProgramReminderWorker.EXTRA_REMINDER_CHANNEL_ID)
+        if (!reminderChId.isNullOrBlank()) {
+            pendingReminderChannelId.value = reminderChId
+        }
+    }
 
     private fun canUsePip(): Boolean {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -87,6 +99,10 @@ class MainActivity : ComponentActivity() {
             isInPictureInPictureMode
         } else {
             false
+        }
+        val launchReminderChId = intent?.getStringExtra(ProgramReminderWorker.EXTRA_REMINDER_CHANNEL_ID)
+        if (!launchReminderChId.isNullOrBlank()) {
+            pendingReminderChannelId.value = launchReminderChId
         }
 
         setContent {
@@ -174,11 +190,27 @@ class MainActivity : ComponentActivity() {
                     var showSplash by remember { mutableStateOf(!isInPipMode) }
                     val isCatalogReady by viewModel.isCatalogReady.collectAsState()
 
+                    val reminderChId by pendingReminderChannelId
+                    val allChannelsForReminder by viewModel.allChannels.collectAsState()
+
+                    LaunchedEffect(reminderChId, allChannelsForReminder, isCatalogReady) {
+                        val targetId = reminderChId ?: return@LaunchedEffect
+                        val matched = allChannelsForReminder.firstOrNull { it.id == targetId }
+                        if (matched != null) {
+                            didAutoLaunchPlayer = true
+                            pendingReminderChannelId.value = null
+                            viewModel.selectChannel(matched)
+                            currentScreen = Screen.Player(matched)
+                        } else if (isCatalogReady) {
+                            pendingReminderChannelId.value = null
+                        }
+                    }
+
                     // As soon as DataStore/Room restores the user's last watched channel during launch,
                     // immediately bind/open Screen.Player behind the splash overlay if autoResumeFullscreen is enabled.
-                    LaunchedEffect(selectedChannelForLaunch?.id, isCatalogReady, autoResumeFullscreen) {
+                    LaunchedEffect(selectedChannelForLaunch?.id, isCatalogReady, autoResumeFullscreen, reminderChId) {
                         val ch = selectedChannelForLaunch
-                        if (!didAutoLaunchPlayer && ch != null && autoResumeFullscreen) {
+                        if (!didAutoLaunchPlayer && reminderChId == null && ch != null && autoResumeFullscreen) {
                             didAutoLaunchPlayer = true
                             currentScreen = Screen.Player(ch)
                         }

@@ -139,6 +139,58 @@ class ChannelRepository(
                 }
             }
 
+            // Organically enrich initial catalog from bundled Famelack TR snapshot (assets/famelack_tr.json)
+            try {
+                val bundledFamelack = context.assets.open("famelack_tr.json").use { stream ->
+                    lazySourceManager.parseBundledFamelackTrJson(stream)
+                }
+                if (bundledFamelack.isNotEmpty()) {
+                    val currentList = channelDao.getAllChannelsSync()
+                    val byNormKey = currentList.associateBy { M3uParser.normalizeKey(it.name) }.toMutableMap()
+                    val byId = currentList.associateBy { it.id.lowercase() }.toMutableMap()
+                    val famelackUpdates = mutableListOf<Channel>()
+                    var nextNum = (currentList.maxOfOrNull { it.channelNumber } ?: 700) + 1
+
+                    for (fCh in bundledFamelack) {
+                        val normKey = M3uParser.normalizeKey(fCh.name)
+                        val match = byId[fCh.id.lowercase()] ?: byNormKey[normKey]
+                        val fUrls = fCh.getAllStreamUrls()
+                        if (match != null) {
+                            val existingUrls = match.getAllStreamUrls()
+                            val existingCanon = existingUrls.map { UrlSecurityValidator.canonicalizeStreamUrl(it) }.toHashSet()
+                            val newExtras = fUrls.filter {
+                                UrlSecurityValidator.isSafeStreamUrl(it) &&
+                                    existingCanon.add(UrlSecurityValidator.canonicalizeStreamUrl(it))
+                            }
+                            if (newExtras.isNotEmpty()) {
+                                val combined = (existingUrls + newExtras).distinct()
+                                val updated = match.copy(
+                                    url = combined.first(),
+                                    backupUrls = if (combined.size > 1) combined.drop(1).joinToString("|") else ""
+                                )
+                                famelackUpdates.add(updated)
+                                byNormKey[normKey] = updated
+                                byId[updated.id.lowercase()] = updated
+                            }
+                        } else if (fUrls.isNotEmpty()) {
+                            val added = fCh.copy(
+                                channelNumber = nextNum++,
+                                isFavorite = existingFavIds.contains(fCh.id)
+                            )
+                            famelackUpdates.add(added)
+                            byNormKey[normKey] = added
+                            byId[added.id.lowercase()] = added
+                        }
+                    }
+                    if (famelackUpdates.isNotEmpty()) {
+                        channelDao.insertChannels(famelackUpdates)
+                        catalogMutated = true
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("ChannelRepository", "Bundled famelack_tr.json skipped: ${e.message}")
+            }
+
             val needsMetadataIndex = catalogMutated || run {
                 val firstId = existingList.firstOrNull()?.id ?: return@run true
                 v2CatalogDao?.getAllCandidatesForChannel(firstId).isNullOrEmpty()
@@ -187,9 +239,40 @@ class ChannelRepository(
         logoResolver.recordUiVerificationResult(channelId, url, succeeded)
     }
 
+    fun getCatalogSourceSpecs(includeInternational: Boolean = true): List<PlaylistSourceSpec> =
+        lazySourceManager.getCatalogSourceSpecs(includeInternational = includeInternational)
+
+    suspend fun importLocalM3uContent(sourceName: String, content: String): Int =
+        withContext(Dispatchers.IO) {
+            val cleanName = sourceName.trim().ifBlank { "Yerel M3U" }
+            val safeId = "local_${cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(24)}"
+            val parsed = M3uParser.parse(content, sourceName = cleanName, sourceId = safeId)
+                .filter { UrlSecurityValidator.isSafeStreamUrl(it.url) }
+            if (parsed.isEmpty()) return@withContext 0
+            val existing = channelDao.getAllChannels().first()
+            val maxNum = existing.maxOfOrNull { it.channelNumber } ?: 0
+            val existingById = existing.associateBy { it.id }
+            val toInsert = parsed.mapIndexed { idx, ch ->
+                val prev = existingById[ch.id]
+                if (prev != null) {
+                    val backups = (prev.getAllStreamUrls() + ch.getAllStreamUrls()).distinct()
+                    prev.copy(
+                        url = backups.first(),
+                        backupUrls = if (backups.size > 1) backups.drop(1).joinToString("|") else ""
+                    )
+                } else {
+                    ch.copy(channelNumber = maxNum + idx + 1, isWorking = true)
+                }
+            }
+            channelDao.insertChannels(toInsert)
+            toInsert.size
+        }
+
     suspend fun syncLivePlaylists(
         includeInternational: Boolean = false,
-        customM3uUrl: String = ""
+        customM3uUrl: String = "",
+        customM3uSources: List<PlaylistSourceSpec> = emptyList(),
+        disabledSourceIds: Set<String> = emptySet()
     ): Result<MergedPlaylistResult> =
         withContext(Dispatchers.IO) {
             try {
@@ -205,7 +288,9 @@ class ChannelRepository(
                 val mergedResult = lazySourceManager.fetchAndMergeAllSources(
                     existingFavorites = existingFavorites,
                     includeInternational = includeInternational,
-                    customM3uUrl = customM3uUrl
+                    customM3uUrl = customM3uUrl,
+                    customM3uSources = customM3uSources,
+                    disabledSourceIds = disabledSourceIds
                 )
 
                 mergedResult.syncHistoryEntries.forEach { entry ->

@@ -15,7 +15,7 @@ object ChannelStreamStatus {
         REGIONAL_RESTRICTION -> "Bölgesel Kısıtlama"
         VERIFYING -> "Doğrulanıyor"
         NO_STREAM -> "Yayın Bulunamadı"
-        OFFICIAL_WEB_ALTERNATIVE -> "Resmî Web Yayını"
+        OFFICIAL_WEB_ALTERNATIVE -> "Alternatif Kaynak"
         PERMANENTLY_UNAVAILABLE -> "Kalıcı Olarak Kullanılamıyor"
         else -> "Doğrulanıyor"
     }
@@ -26,7 +26,7 @@ object ChannelStreamStatus {
         REGIONAL_RESTRICTION -> "BÖLGE KISITLI"
         VERIFYING -> "DOĞRULANIYOR"
         NO_STREAM -> "YAYIN YOK"
-        OFFICIAL_WEB_ALTERNATIVE -> "WEB YAYINI"
+        OFFICIAL_WEB_ALTERNATIVE -> "YAYIN YOK"
         PERMANENTLY_UNAVAILABLE -> "KULLANIM DIŞI"
         else -> "DOĞRULANIYOR"
     }

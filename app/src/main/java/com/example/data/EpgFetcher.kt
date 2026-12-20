@@ -20,7 +20,8 @@ class EpgFetcher(
 
     private val defaultEpgSources = listOf(
         "https://dearbulut.github.io/iptv/epg/tr.xml.gz",
-        "https://dearbulut.github.io/iptv/epg/guide.xml.gz"
+        "https://dearbulut.github.io/iptv/epg/guide.xml.gz",
+        "https://iptv-epg.org/files/epg-tr.xml.gz"
     )
 
     suspend fun fetchAndMergeEpg(channels: List<Channel>): List<EpgProgram> = withContext(Dispatchers.IO) {

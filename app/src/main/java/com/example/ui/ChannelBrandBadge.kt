@@ -47,6 +47,7 @@ import coil.size.Precision
 import coil.size.Scale
 import com.example.data.Channel
 import com.example.utils.LogoImageLoader
+import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -65,7 +66,7 @@ object LogoResolutionCache {
     private val resolvedByChannelKey = ConcurrentHashMap<String, String>()
     private val verifiedByChannelId = ConcurrentHashMap<String, String>()
     private val candidatesByChannelId = ConcurrentHashMap<String, List<String>>()
-    private val failedUrls = ConcurrentHashMap.newKeySet<String>()
+    private val failedUrls: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
     var revision by mutableIntStateOf(0)
         private set
