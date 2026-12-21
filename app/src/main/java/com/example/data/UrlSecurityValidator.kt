@@ -152,14 +152,44 @@ object UrlSecurityValidator {
 
         if (origin.isBlank() && (lower.contains("nowtv") || lower.contains("nphindgytw") || webLower.contains("nowtv.com.tr"))) {
             origin = "https://www.nowtv.com.tr"
-        } else if (origin.isBlank() && lower.contains(".ercdn.net")) {
+        } else if (origin.isBlank() && (lower.contains(".ercdn.net") || lower.contains("ercdn.net"))) {
             origin = when {
-                lower.contains("/atv/") -> "https://www.atv.com.tr"
-                lower.contains("/showtv/") -> "https://www.showtv.com.tr"
-                lower.contains("/startv/") -> "https://www.startv.com.tr"
+                lower.contains("/atv") -> "https://www.atv.com.tr"
+                lower.contains("/ahaber") -> "https://www.ahaber.com.tr"
+                lower.contains("/aspor") -> "https://www.aspor.com.tr"
+                lower.contains("/anews") -> "https://www.anews.com.tr"
+                lower.contains("/apara") -> "https://www.apara.com.tr"
+                lower.contains("/a2") -> "https://www.atv.com.tr"
+                lower.contains("/minika") -> "https://www.minikago.com.tr"
+                lower.contains("/showtv") -> "https://www.showtv.com.tr"
+                lower.contains("/showmax") -> "https://www.showmax.com.tr"
+                lower.contains("/showturk") -> "https://www.showturk.com.tr"
+                lower.contains("/startv") -> "https://www.startv.com.tr"
                 lower.contains("/haberturk") -> "https://www.haberturk.com"
+                lower.contains("/bloomberght") -> "https://www.bloomberght.com"
+                lower.contains("/ekoltv") -> "https://www.ekoltv.com.tr"
                 else -> ""
             }
+        } else if (origin.isBlank() && lower.contains("daioncdn.net")) {
+            origin = when {
+                lower.contains("/kanald") -> "https://www.kanald.com.tr"
+                lower.contains("/cnnturk") -> "https://www.cnnturk.com"
+                lower.contains("/teve2") -> "https://www.teve2.com.tr"
+                lower.contains("/kanal7") -> "https://www.kanal7.com"
+                lower.contains("/ulketv") -> "https://www.ulketv.com"
+                lower.contains("/tv100") -> "https://www.tv100.com"
+                lower.contains("/tvnet") -> "https://www.tvnet.com.tr"
+                lower.contains("/beyaztv") -> "https://www.beyaztv.com.tr"
+                lower.contains("/halktv") -> "https://halktv.com.tr"
+                lower.contains("/szctv") || lower.contains("/sozcu") -> "https://www.szctv.com.tr"
+                lower.contains("/tv8") -> "https://www.tv8.com.tr"
+                lower.contains("/tgrt") -> "https://www.tgrthaber.com"
+                else -> ""
+            }
+        } else if (origin.isBlank() && lower.contains("powerapp.com.tr")) {
+            origin = "https://www.powerapp.com.tr"
+        } else if (origin.isBlank() && lower.contains("ensonhaber.com")) {
+            origin = "https://www.ensonhaber.com"
         }
 
         if (origin.isNotBlank()) {

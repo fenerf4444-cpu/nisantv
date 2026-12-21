@@ -94,7 +94,7 @@ fun NisanTvLogoMark(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(corner))
-            .background(Color(0xFF091124))
+            .background(Color(0xFF081023))
             .border(
                 width = (size * 0.03f).coerceIn(0.8.dp, 1.8.dp),
                 brush = Brush.linearGradient(
@@ -114,7 +114,7 @@ fun NisanTvLogoMark(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
-                .scale(1.26f)
+                .scale(1.04f)
         )
 
         // Spatial Liquid Glass top specular sheen

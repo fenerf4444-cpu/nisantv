@@ -87,6 +87,7 @@ class PlaylistSourceManager(
 
     private val okHttpClient: OkHttpClient by lazy {
         customClient ?: OkHttpClient.Builder()
+            .dns(com.example.utils.SmartDnsResolver)
             .connectTimeout(7000, TimeUnit.MILLISECONDS)
             .readTimeout(25000, TimeUnit.MILLISECONDS)
             .connectionPool(ConnectionPool(12, 60, TimeUnit.SECONDS))

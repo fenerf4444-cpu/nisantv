@@ -564,5 +564,61 @@ class FinalVersionInfraTests {
             ShadowLooper.idleMainLooper()
         }
     }
+
+    @Test
+    fun `smart dns resolver orders ipv4 first parses doh json and falls back on system dns failure`() {
+        val resolver = com.example.utils.SmartDnsResolver
+        val origSys = resolver.systemDnsDelegate
+        val origDoh = resolver.dohFetcherDelegate
+        val origMode = resolver.activeMode
+        try {
+            resolver.clearCache()
+            resolver.setMode(com.example.utils.DnsProtectionMode.AUTO)
+
+            // IPv4-first ordering
+            val ipv6 = java.net.InetAddress.getByName("2001:db8::1")
+            val ipv4 = java.net.InetAddress.getByName("185.10.20.30")
+            val sorted = resolver.sortIpv4First(listOf(ipv6, ipv4))
+            assertTrue("IPv4 must come before IPv6", sorted.first() is java.net.Inet4Address)
+
+            // DoH JSON parsing
+            val parsed = resolver.parseDohJsonAnswers(
+                "live.example.com",
+                """{"Status":0,"Answer":[{"name":"live.example.com","type":1,"TTL":300,"data":"91.220.1.5"}]}"""
+            )
+            assertEquals(1, parsed.size)
+            assertEquals("91.220.1.5", parsed.first().hostAddress)
+
+            // AUTO falls back to DoH when system DNS fails
+            var dohCalled = false
+            resolver.systemDnsDelegate = { throw java.net.UnknownHostException("ISP DNS timeout") }
+            resolver.dohFetcherDelegate = { endpoint, host ->
+                dohCalled = true
+                if (endpoint.contains("1.1.1.1")) {
+                    listOf(java.net.InetAddress.getByAddress(host, byteArrayOf(104, 16, 1, 2)))
+                } else emptyList()
+            }
+            val fallback = resolver.lookup("cdn.turk-test.example")
+            assertTrue("AUTO mode should fall back to DoH", dohCalled)
+            assertEquals("104.16.1.2", fallback.first().hostAddress)
+
+            // Expanded Turkish CDN headers
+            val ahaberHeaders = com.example.data.UrlSecurityValidator.resolveStreamHeaders("https://rnttwmjcin.turknet.ercdn.net/ahaber/playlist.m3u8")
+            assertEquals("https://www.ahaber.com.tr", ahaberHeaders["Origin"])
+            assertEquals("https://www.ahaber.com.tr/", ahaberHeaders["Referer"])
+
+            val daionHeaders = com.example.data.UrlSecurityValidator.resolveStreamHeaders("https://tv100-live.daioncdn.net/tv100/tv100.m3u8")
+            assertEquals("https://www.tv100.com", daionHeaders["Origin"])
+
+            val powerHeaders = com.example.data.UrlSecurityValidator.resolveStreamHeaders("https://livetv.powerapp.com.tr/powerturk/playlist.m3u8")
+            assertEquals("https://www.powerapp.com.tr", powerHeaders["Origin"])
+        } finally {
+            resolver.systemDnsDelegate = origSys
+            resolver.dohFetcherDelegate = origDoh
+            resolver.setMode(origMode)
+            resolver.clearCache()
+        }
+    }
 }
+
 

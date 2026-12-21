@@ -454,6 +454,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val bufferProfile: StateFlow<String> = settingsManager.bufferProfile.stateIn(
         viewModelScope, SharingStarted.Eagerly, "Dengeli"
     )
+    private val _dnsMode = MutableStateFlow(com.example.utils.SmartDnsResolver.activeMode.key)
+    val dnsMode: StateFlow<String> = _dnsMode.asStateFlow()
+    @Volatile private var dnsModeMutatedInSession = false
+
+    init {
+        viewModelScope.launch {
+            settingsManager.dnsMode.collect { stored ->
+                if (!dnsModeMutatedInSession) {
+                    val normalized = com.example.utils.DnsProtectionMode.fromKey(stored).key
+                    _dnsMode.value = normalized
+                    com.example.utils.SmartDnsResolver.setModeByKey(normalized)
+                }
+            }
+        }
+    }
     val customM3uUrl: StateFlow<String> = settingsManager.customM3uUrl.stateIn(
         viewModelScope, SharingStarted.Eagerly, ""
     )
@@ -1690,6 +1705,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setBufferProfile(profile: String) {
         viewModelScope.launch {
             settingsManager.setBufferProfile(profile)
+        }
+    }
+
+    fun setDnsMode(modeKey: String) {
+        val resolved = com.example.utils.DnsProtectionMode.fromKey(modeKey)
+        dnsModeMutatedInSession = true
+        _dnsMode.value = resolved.key
+        com.example.utils.SmartDnsResolver.setMode(resolved)
+        com.example.utils.SmartDnsResolver.clearCache()
+        viewModelScope.launch {
+            settingsManager.setDnsMode(resolved.key)
         }
     }
 

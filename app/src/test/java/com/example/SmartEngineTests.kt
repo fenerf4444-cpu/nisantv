@@ -1911,14 +1911,14 @@ class SmartEngineTests {
             // Reset custom order and verify restoration
             vm.resetCustomChannelOrder()
             val resetDeadline = System.currentTimeMillis() + 3_000L
+            var persistedEmpty = false
             while (System.currentTimeMillis() < resetDeadline) {
                 org.robolectric.shadows.ShadowLooper.idleMainLooper()
-                if (vm.customChannelOrder.value.isEmpty()) break
-                Thread.sleep(20)
+                persistedEmpty = kotlinx.coroutines.runBlocking { settings.customChannelOrder.first().isEmpty() }
+                if (persistedEmpty && vm.customChannelOrder.value.isEmpty()) break
+                Thread.sleep(25)
             }
-            kotlinx.coroutines.runBlocking {
-                assertTrue(settings.customChannelOrder.first().isEmpty())
-            }
+            assertTrue("DataStore customChannelOrder should be cleared after reset", persistedEmpty)
             assertEquals(initialList.first().id, vm.getChannelsForCategory(tab).first().id)
         } finally {
             vm.clearForTests()

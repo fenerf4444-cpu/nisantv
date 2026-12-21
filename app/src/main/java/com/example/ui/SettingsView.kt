@@ -5,6 +5,7 @@ import android.view.LayoutInflater
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,8 +34,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -92,6 +95,7 @@ fun SettingsView(
     val zappingDelayMs by viewModel.zappingDelayMs.collectAsState()
     val hapticFeedbackEnabled by viewModel.hapticFeedbackEnabled.collectAsState()
     val bufferProfile by viewModel.bufferProfile.collectAsState()
+    val dnsMode by viewModel.dnsMode.collectAsState()
     val customChannelOrder by viewModel.customChannelOrder.collectAsState()
     val isNetworkOnline by viewModel.isNetworkOnline.collectAsState()
     val networkTypeLabel by viewModel.networkTypeLabel.collectAsState()
@@ -280,6 +284,36 @@ fun SettingsView(
                     verticalArrangement = Arrangement.spacedBy(7.dp),
                     contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
                 ) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(118.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF060D1F))
+                                .border(
+                                    width = 1.dp,
+                                    brush = Brush.linearGradient(
+                                        listOf(
+                                            SignalGold.copy(alpha = 0.55f),
+                                            Color.White.copy(alpha = 0.14f),
+                                            NeonCyan.copy(alpha = 0.5f)
+                                        )
+                                    ),
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .testTag("nisantv_3d_logo_banner"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_nisantv_logo_banner),
+                                contentDescription = "NİSANTV 3D Logo",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+
                     item {
                         SettingsSectionHeader("ARAYÜZ TASARIM DİLİ")
                     }
@@ -599,6 +633,31 @@ fun SettingsView(
                                         onClick = {
                                             viewModel.setBufferProfile(prof)
                                             actionFeedback = "Tampon profili: $prof"
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        val activeDns = com.example.utils.DnsProtectionMode.fromKey(dnsMode)
+                        SettingsPanelCard(
+                            title = "Ağ ve DNS Koruması: ${activeDns.labelTr}",
+                            subtitle = "${activeDns.descriptionTr} VPN kurulumu gerekmez; bölge kısıtlı (geo-block) yayınlar hariç bağlantı kopmalarını azaltır.",
+                            icon = Icons.Rounded.Dns
+                        ) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(com.example.utils.DnsProtectionMode.entries) { mode ->
+                                    SettingsOptionChip(
+                                        label = mode.shortTr,
+                                        selected = activeDns == mode,
+                                        accent = NeonCyan,
+                                        testTag = "dns_mode_${mode.key}",
+                                        onClick = {
+                                            viewModel.setDnsMode(mode.key)
+                                            playerController?.retry()
+                                            actionFeedback = "DNS modu: ${mode.labelTr}"
                                         }
                                     )
                                 }

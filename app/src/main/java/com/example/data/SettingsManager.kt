@@ -100,6 +100,7 @@ class SettingsManager(private val context: Context) {
         val ZAPPING_DELAY_MS = intPreferencesKey("zapping_delay_ms")
         val HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("haptic_feedback_enabled")
         val BUFFER_PROFILE = stringPreferencesKey("buffer_profile")
+        val DNS_MODE = stringPreferencesKey("dns_mode")
         val CUSTOM_M3U_URL = stringPreferencesKey("custom_m3u_url")
         val CUSTOM_M3U_LIST = stringPreferencesKey("custom_m3u_list")
         val DISABLED_SOURCE_IDS = stringPreferencesKey("disabled_source_ids")
@@ -134,6 +135,7 @@ class SettingsManager(private val context: Context) {
     val zappingDelayMs: Flow<Int> = context.dataStore.data.map { (it[ZAPPING_DELAY_MS] ?: 1800).coerceIn(800, 2400) }
     val hapticFeedbackEnabled: Flow<Boolean> = context.dataStore.data.map { it[HAPTIC_FEEDBACK_ENABLED] ?: true }
     val bufferProfile: Flow<String> = context.dataStore.data.map { it[BUFFER_PROFILE] ?: "Dengeli" }
+    val dnsMode: Flow<String> = context.dataStore.data.map { it[DNS_MODE] ?: "auto" }
     val customM3uUrl: Flow<String> = context.dataStore.data.map { it[CUSTOM_M3U_URL] ?: "" }
 
     val customM3uSources: Flow<List<CustomM3uSource>> = context.dataStore.data.map { prefs ->
@@ -381,6 +383,10 @@ class SettingsManager(private val context: Context) {
         context.dataStore.edit { it[BUFFER_PROFILE] = profile }
     }
 
+    suspend fun setDnsMode(mode: String) {
+        context.dataStore.edit { it[DNS_MODE] = mode }
+    }
+
     suspend fun setCustomM3uUrl(url: String) {
         val clean = url.trim()
         context.dataStore.edit { prefs ->
@@ -476,6 +482,7 @@ class SettingsManager(private val context: Context) {
             prefs.remove(ZAPPING_DELAY_MS)
             prefs.remove(HAPTIC_FEEDBACK_ENABLED)
             prefs.remove(BUFFER_PROFILE)
+            prefs.remove(DNS_MODE)
             prefs.remove(CUSTOM_CHANNEL_ORDER)
         }
     }

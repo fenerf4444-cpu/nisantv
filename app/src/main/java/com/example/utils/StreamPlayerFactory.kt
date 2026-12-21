@@ -95,14 +95,22 @@ object StreamPlayerFactory {
     const val STREAM_USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
+    val streamOkHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .dns(SmartDnsResolver)
+            .connectTimeout(7000, TimeUnit.MILLISECONDS)
+            .readTimeout(10000, TimeUnit.MILLISECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .connectionPool(okhttp3.ConnectionPool(8, 60, TimeUnit.SECONDS))
+            .build()
+    }
+
     @OptIn(UnstableApi::class)
-    fun createHttpDataSourceFactory(): DefaultHttpDataSource.Factory {
-        return DefaultHttpDataSource.Factory()
+    fun createHttpDataSourceFactory(): HttpDataSource.Factory {
+        return OkHttpStreamDataSource.Factory(streamOkHttpClient)
             .setUserAgent(STREAM_USER_AGENT)
-            .setAllowCrossProtocolRedirects(false)
-            .setKeepPostFor302Redirects(true)
-            .setConnectTimeoutMs(3000)
-            .setReadTimeoutMs(5500)
     }
 
     @OptIn(UnstableApi::class)
@@ -311,7 +319,7 @@ class SharedPlayerController(
     private var isPreFlightPending = false
 
     private val loadErrorHandlingPolicy = object : DefaultLoadErrorHandlingPolicy() {
-        override fun getMinimumLoadableRetryCount(dataType: Int): Int = 1
+        override fun getMinimumLoadableRetryCount(dataType: Int): Int = 2
 
         override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
             val exc = loadErrorInfo.exception
@@ -325,7 +333,16 @@ class SharedPlayerController(
             val isNetworkDrop = uhe != null || !isNetworkAvailable()
             val isFatalHttp = httpCode in listOf(400, 401, 403, 404, 407, 410, 429, 451, 500, 502, 503, 504)
 
-            if ((isNetworkDrop || isFatalHttp || isConnReset) && loadErrorInfo.errorCount == 1) {
+            // Give keep-alive connection resets 1 quick retry (350ms) because Turkish CDNs often drop idle sockets.
+            if (isConnReset && !isFatalHttp && !isNetworkDrop && loadErrorInfo.errorCount == 1) {
+                return 350L
+            }
+
+            val shouldIntercept =
+                ((isNetworkDrop || isFatalHttp) && loadErrorInfo.errorCount == 1) ||
+                    (isConnReset && loadErrorInfo.errorCount >= 2)
+
+            if (shouldIntercept) {
                 val tokenAtError = channelSessionToken
                 val seqAtError = sourcePrepareSeq
                 if (lastInterceptedPrepareSeq != seqAtError) {
@@ -334,7 +351,7 @@ class SharedPlayerController(
                     mainHandler.post {
                         if (isReleased || tokenAtError != channelSessionToken || seqAtError != sourcePrepareSeq) return@post
                         if (isOffline) {
-                            dnsOfflineUntilMs = System.currentTimeMillis() + 12_000L
+                            dnsOfflineUntilMs = System.currentTimeMillis() + 5_000L
                             verifiedUrlCache.clear()
                             emitTelemetry(succeeded = false, errorReason = "Ağ bağlantısı yok", errorCategory = "NETWORK")
                             enterOfflineState()
@@ -346,7 +363,7 @@ class SharedPlayerController(
                                 autoPlay = exoPlayer.playWhenReady,
                                 statusLabel = "Sunucu Bulunamadı",
                                 exhaustTitle = "Bağlantı Hatası",
-                                exhaustReason = "Sunucu adresi çözümlenemedi ($host)."
+                                exhaustReason = "Sunucu adresi çözümlenemedi ($host). Ayarlardan DNS modunu değiştirmeyi deneyin."
                             )
                         } else if (isConnReset) {
                             emitTelemetry(succeeded = false, errorReason = "Bağlantı sıfırlandı (Connection reset)", errorCategory = "NETWORK")
@@ -362,7 +379,7 @@ class SharedPlayerController(
                                 autoPlay = exoPlayer.playWhenReady,
                                 statusLabel = "HTTP $httpCode",
                                 exhaustTitle = "Yayın Hatası ($httpCode)",
-                                exhaustReason = if (httpCode == 401 || httpCode == 403) {
+                                exhaustReason = if (httpCode == 401 || httpCode == 403 || httpCode == 451) {
                                     "Bu yayın kaynağı yetki veya bölge kısıtlaması döndürdü (HTTP $httpCode)."
                                 } else {
                                     "Yayın sunucusu yanıt vermiyor (HTTP $httpCode)."
@@ -469,9 +486,10 @@ class SharedPlayerController(
     private val activePreFlightCalls = java.util.Collections.synchronizedSet(mutableSetOf<okhttp3.Call>())
     private val verifiedUrlCache = ConcurrentHashMap<String, Long>()
     private val preFlightHttpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(1200, TimeUnit.MILLISECONDS)
-        .readTimeout(1600, TimeUnit.MILLISECONDS)
-        .callTimeout(2200, TimeUnit.MILLISECONDS)
+        .dns(SmartDnsResolver)
+        .connectTimeout(2800, TimeUnit.MILLISECONDS)
+        .readTimeout(3500, TimeUnit.MILLISECONDS)
+        .callTimeout(4500, TimeUnit.MILLISECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
