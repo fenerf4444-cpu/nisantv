@@ -59,8 +59,10 @@ data class StreamProbeReport(
 
 class StreamHealthVerifier(
     private val client: OkHttpClient = OkHttpClient.Builder()
+        .dns(com.example.utils.SmartDnsResolver)
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
+        .connectionPool(okhttp3.ConnectionPool(10, 60, TimeUnit.SECONDS))
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -73,9 +75,11 @@ class StreamHealthVerifier(
 
         fun createFastPrefetchVerifier(): StreamHealthVerifier {
             val fastClient = OkHttpClient.Builder()
-                .connectTimeout(1400, TimeUnit.MILLISECONDS)
-                .readTimeout(2200, TimeUnit.MILLISECONDS)
-                .callTimeout(3200, TimeUnit.MILLISECONDS)
+                .dns(com.example.utils.SmartDnsResolver)
+                .connectTimeout(1600, TimeUnit.MILLISECONDS)
+                .readTimeout(2400, TimeUnit.MILLISECONDS)
+                .callTimeout(3400, TimeUnit.MILLISECONDS)
+                .connectionPool(okhttp3.ConnectionPool(10, 60, TimeUnit.SECONDS))
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .build()
@@ -117,6 +121,11 @@ class StreamHealthVerifier(
         sourceId: String = "verifier"
     ): StreamHealthEntity {
         val url = report.url
+        if (report.isPlayable) {
+            com.example.utils.SmartHostHealthTracker.recordSuccess(url, report.startupMs, nowMs)
+        } else if (!report.dnsResolved || report.httpStatus in listOf(500, 502, 503, 504) || report.httpStatus == 0) {
+            com.example.utils.SmartHostHealthTracker.recordFailure(url, isHardFailure = true, nowMs = nowMs)
+        }
         val newSuccess = (existing?.successCount ?: 0) + if (report.isPlayable) 1 else 0
         val newFailure = (existing?.failureCount ?: 0) + if (report.isPlayable) 0 else 1
         val newConsecutive = if (report.isPlayable) 0 else (existing?.consecutiveFailures ?: 0) + 1

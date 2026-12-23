@@ -613,6 +613,9 @@ class SharedPlayerController(
                         firstFrameLatencyMs = startup
                         activeSessionFirstFrameMs = startup
                     }
+                    streamUrls.getOrNull(currentSourceIndex)?.let { activeUrl ->
+                        SmartHostHealthTracker.recordSuccess(activeUrl, if (startup > 0L) startup else 400L)
+                    }
                     val bufDur = if (bufferStartMs > 0L) (System.currentTimeMillis() - bufferStartMs).coerceAtLeast(0L) else 0L
                     activeSessionBufferingMs += bufDur
                     bufferStartMs = 0L
@@ -745,6 +748,12 @@ class SharedPlayerController(
                     SmartFailoverPolicy.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
                 ) -> "DECODER"
                 else -> "PARSER"
+            }
+
+            if (!offlineNow && (isUnknownHost || httpStatus in listOf(500, 502, 503, 504))) {
+                streamUrls.getOrNull(currentSourceIndex)?.let { failedUrl ->
+                    SmartHostHealthTracker.recordFailure(failedUrl, isHardFailure = true)
+                }
             }
 
             emitTelemetry(
@@ -990,11 +999,24 @@ class SharedPlayerController(
 
         currentDataSaverEnabled = dataSaverEnabled
         if (!sameChannel) {
-            // Stage 0: Lock initial ABR start based on buffer profile for sub-second connect
-            when (currentBufferProfile) {
-                "Hızlı" -> applyTrackQualityCap(maxW = 640, maxH = 360, maxBitrate = 650_000, stage = 0)
-                "Kararlı" -> applyTrackQualityCap(maxW = 854, maxH = 480, maxBitrate = 1_100_000, stage = 0)
-                else -> applyTrackQualityCap(maxW = 854, maxH = 480, maxBitrate = 950_000, stage = 0)
+            // Smart HD Start: skip blurry 360p/480p start whenever the host is already proven fast
+            // or verified healthy (unless Data Saver is active). Fall back to fast 480p only for unknown/slow hosts.
+            val candidateIdx = failoverPolicy.selectBestInitialIndex(urls, healthMap)
+            val candidateUrl = urls.getOrNull(candidateIdx).orEmpty()
+            val candidateNorm = UrlSecurityValidator.preferHttps(candidateUrl)
+            val nowCheck = System.currentTimeMillis()
+            val startFastHd = !dataSaverEnabled && (
+                isUrlRecentlyVerified(candidateNorm, nowCheck) ||
+                    SmartHostHealthTracker.isHostProvenFast(candidateNorm, nowCheck)
+                )
+            when {
+                startFastHd && deviceProfile.maxSupportedHeight >= 720 -> {
+                    val hdBitrate = if (currentBufferProfile == "Kararlı") 4_200_000 else 3_600_000
+                    applyTrackQualityCap(maxW = 1280, maxH = 720, maxBitrate = hdBitrate, stage = 1)
+                }
+                currentBufferProfile == "Hızlı" -> applyTrackQualityCap(maxW = 854, maxH = 480, maxBitrate = 950_000, stage = 0)
+                currentBufferProfile == "Kararlı" -> applyTrackQualityCap(maxW = 854, maxH = 480, maxBitrate = 1_200_000, stage = 0)
+                else -> applyTrackQualityCap(maxW = 854, maxH = 480, maxBitrate = 1_100_000, stage = 0)
             }
         } else {
             // Re-apply cap if dataSaver toggled while channel was already active
@@ -1204,14 +1226,27 @@ class SharedPlayerController(
     private fun preWarmBackupSourcesInBackground(token: Long, activeIdx: Int, urls: List<String>) {
         val now = System.currentTimeMillis()
         val maxHeight = if (currentDataSaverEnabled) 720 else 1080
+        val primaryRaw = urls.getOrNull(activeIdx).orEmpty()
+        val primaryNorm = UrlSecurityValidator.preferHttps(primaryRaw)
+        val primaryHostCooling = SmartHostHealthTracker.isHostCoolingDown(primaryNorm, now)
+        val shouldHedgeRace = !isUrlRecentlyVerified(primaryNorm, now) || primaryHostCooling
+
+        // Prioritize backups on healthy, non-cooling CDNs first during the parallel race.
+        val candidateIndices = urls.indices
+            .filter { it != activeIdx }
+            .sortedByDescending { idx ->
+                val n = UrlSecurityValidator.preferHttps(urls[idx])
+                SmartHostHealthTracker.hostScoreAdjustment(n, now)
+            }
+
         var queued = 0
-        for (idx in urls.indices) {
-            if (idx == activeIdx) continue
+        for (idx in candidateIndices) {
             if (queued >= 2) break
             val raw = urls[idx]
             val normalized = UrlSecurityValidator.preferHttps(raw)
             if (!UrlSecurityValidator.isSafeStreamUrl(normalized)) continue
-            if (isUrlRecentlyVerified(normalized, now)) continue
+            val alreadyVerified = isUrlRecentlyVerified(normalized, now)
+            if (alreadyVerified && !shouldHedgeRace) continue
             val health = healthMap[raw] ?: healthMap[normalized]
             if (com.example.data.StreamQualityScorer.isKnownInactive(health, now)) continue
             queued++
@@ -1219,9 +1254,33 @@ class SharedPlayerController(
                 preFlightExecutor.execute {
                     if (isReleased || token != channelSessionToken) return@execute
                     val host = extractHost(normalized)
+                    val probeStart = System.currentTimeMillis()
                     val res = probeBeforePlayback(normalized, host, maxHeight, token)
-                    if (res is PreFlightResult.Ok && token == channelSessionToken && !isReleased) {
-                        verifiedUrlCache[normalized] = System.currentTimeMillis()
+                    val elapsed = (System.currentTimeMillis() - probeStart).coerceAtLeast(1L)
+                    if (res is PreFlightResult.Ok) {
+                        SmartHostHealthTracker.recordSuccess(normalized, elapsed)
+                        if (token == channelSessionToken && !isReleased) {
+                            verifiedUrlCache[normalized] = System.currentTimeMillis()
+                            // Happy Eyeballs hedged switch: if primary is still spinning without a frame
+                            // while this healthy backup answered first, silently hot-swap straight into it.
+                            if (shouldHedgeRace) {
+                                mainHandler.post {
+                                    if (isReleased || token != channelSessionToken) return@post
+                                    if (hasRenderedCurrentChannelFrame || currentSourceIndex != activeIdx) return@post
+                                    val waitedMs = if (prepareStartMs > 0L) System.currentTimeMillis() - prepareStartMs else 0L
+                                    if (primaryHostCooling || waitedMs >= 650L) {
+                                        currentSourceIndex = idx
+                                        playbackStatusLabel = "Hızlı Yedek ${idx + 1}/${urls.size}"
+                                        resetForCleanChannelSwitch(stopPlayback = true)
+                                        launchExoPlayerSource(normalized, exoPlayer.playWhenReady, token)
+                                    }
+                                }
+                            }
+                        }
+                    } else if (res is PreFlightResult.DnsFailed ||
+                        (res is PreFlightResult.HttpFailed && res.statusCode in listOf(500, 502, 503, 504))
+                    ) {
+                        SmartHostHealthTracker.recordFailure(normalized, isHardFailure = true)
                     }
                 }
             } catch (_: Exception) {
@@ -1957,14 +2016,14 @@ class SharedPlayerController(
         }
 
         val hdDelayMs = when (currentBufferProfile) {
-            "Hızlı" -> 350L
-            "Kararlı" -> 1_200L
-            else -> 650L
+            "Hızlı" -> 250L
+            "Kararlı" -> 700L
+            else -> 400L
         }
         val maxDelayMs = when (currentBufferProfile) {
-            "Hızlı" -> if (finalMaxH > 720) 950L else 600L
-            "Kararlı" -> if (finalMaxH > 720) 2_600L else 1_600L
-            else -> if (finalMaxH > 720) 1_600L else 1_000L
+            "Hızlı" -> if (finalMaxH > 720) 650L else 400L
+            "Kararlı" -> if (finalMaxH > 720) 1_450L else 950L
+            else -> if (finalMaxH > 720) 950L else 600L
         }
 
         // Step 1: Ramp quickly from 480p fast-start to smooth 720p HD

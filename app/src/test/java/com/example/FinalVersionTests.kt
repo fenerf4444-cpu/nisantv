@@ -619,6 +619,52 @@ class FinalVersionInfraTests {
             resolver.clearCache()
         }
     }
+
+    @Test
+    fun `smart host health tracker cools down failing cdns boosts fast ones and guides ranking`() {
+        val tracker = com.example.utils.SmartHostHealthTracker
+        try {
+            tracker.clear()
+            val now = System.currentTimeMillis()
+            val deadCdnUrl1 = "https://dead-relay.example/ch1.m3u8"
+            val deadCdnUrl2 = "https://dead-relay.example/ch2.m3u8"
+            val fastCdnUrl = "https://fast-cdn.example/ch2.m3u8"
+
+            // Two hard failures on dead-relay put the ENTIRE CDN on cooldown
+            tracker.recordFailure(deadCdnUrl1, isHardFailure = true, nowMs = now)
+            tracker.recordFailure(deadCdnUrl1, isHardFailure = true, nowMs = now + 100)
+            assertTrue("Host should cool down after 2 hard failures", tracker.isHostCoolingDown(deadCdnUrl2, now + 200))
+
+            // Fast healthy CDN gets proven-fast status and positive boost
+            tracker.recordSuccess(fastCdnUrl, rttMs = 240L, nowMs = now + 200)
+            assertTrue("Host under 450ms should be proven fast", tracker.isHostProvenFast(fastCdnUrl, now + 300))
+            assertTrue(tracker.hostScoreAdjustment(fastCdnUrl, now + 300) > 0f)
+            assertTrue(tracker.hostScoreAdjustment(deadCdnUrl2, now + 300) < -100f)
+
+            // Even on a brand-new channel with no per-URL history, rankUrls & selectBestActiveUrlIndex skip dead-relay
+            val ranked = com.example.data.StreamQualityScorer.rankUrls(
+                urls = listOf(deadCdnUrl2, fastCdnUrl),
+                healthByUrl = emptyMap(),
+                nowMs = now + 300
+            )
+            assertEquals(fastCdnUrl, ranked.first())
+            assertEquals(
+                1,
+                com.example.data.StreamQualityScorer.selectBestActiveUrlIndex(
+                    urls = listOf(deadCdnUrl2, fastCdnUrl),
+                    healthByUrl = emptyMap(),
+                    nowMs = now + 300
+                )
+            )
+
+            // Any fresh success immediately clears the cooldown
+            tracker.recordSuccess(deadCdnUrl2, rttMs = 310L, nowMs = now + 500)
+            assertFalse("Cooldown must clear immediately on success", tracker.isHostCoolingDown(deadCdnUrl1, now + 600))
+        } finally {
+            tracker.clear()
+        }
+    }
 }
+
 
 

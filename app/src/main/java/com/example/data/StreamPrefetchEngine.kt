@@ -174,6 +174,12 @@ class StreamPrefetchEngine(
                                     )
                                 )
                                 checkedUrls++
+
+                                // Smart short-circuit: once a channel has a fast live stream (<950ms),
+                                // skip probing redundant backups so the prefetch sweep covers more channels faster.
+                                if (report.isPlayable && report.startupMs in 1L..950L) {
+                                    break
+                                }
                             }
 
                             if (updatedEntities.isNotEmpty()) {

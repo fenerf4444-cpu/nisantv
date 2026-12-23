@@ -180,7 +180,8 @@ object StreamQualityScorer {
             val health = healthByUrl[url]
             if (isKnownInactive(health, nowMs)) continue
             val verifiedBonus = if (health != null && health.successCount > 0 && health.consecutiveFailures == 0) 20f else 0f
-            val score = (health?.qualityScore ?: computeScore(health, url, nowMs)) + verifiedBonus
+            val hostAdj = com.example.utils.SmartHostHealthTracker.hostScoreAdjustment(url, nowMs)
+            val score = (health?.qualityScore ?: computeScore(health, url, nowMs)) + verifiedBonus + hostAdj
             if (score > bestScore) {
                 bestScore = score
                 bestIdx = i
@@ -215,12 +216,13 @@ object StreamQualityScorer {
             val health = healthByUrl[url]
             val inactivePenalty = if (isKnownInactive(health, nowMs)) -1000f else 0f
             val verifiedBoost = if (health != null && health.successCount > 0 && health.consecutiveFailures == 0) 15f else 0f
+            val hostAdj = com.example.utils.SmartHostHealthTracker.hostScoreAdjustment(url, nowMs)
             val baseScore = health?.qualityScore ?: computeScore(health, url, nowMs)
             val isLastWorking = canonicalLastWorking != null &&
                 UrlSecurityValidator.canonicalizeStreamUrl(url) == canonicalLastWorking &&
                 !isKnownInactive(health, nowMs)
             val affinityBoost = if (isLastWorking) 12f else 0f
-            inactivePenalty + verifiedBoost + baseScore + affinityBoost
+            inactivePenalty + verifiedBoost + baseScore + affinityBoost + hostAdj
         }
     }
 }
